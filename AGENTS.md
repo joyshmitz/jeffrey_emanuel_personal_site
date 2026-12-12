@@ -1,4 +1,32 @@
+## Permanent CI/automation policy: DSR only
+
+GitHub Actions must NEVER be used for ANY purpose in this project. Do not create, enable, dispatch, rerun, or rely on GitHub Actions workflows, whether they use GitHub-hosted runners or self-hosted runners registered with Actions. This is permanent policy, not a billing, quota, or outage workaround.
+
+Use [DSR (Doodlestein Self-Releaser)](https://github.com/Dicklesworthstone/doodlestein_self_releaser) directly for CI, checks, builds, tests, releases, deployment automation, scheduled jobs, and other automation. DSR is the execution path, not a fallback after trying Actions. Existing workflow YAML may remain as input for local DSR/`act` execution; that does not authorize execution through GitHub Actions. Do not delete those definitions merely to enforce this policy. Keep all existing quality gates and evidence requirements when routing work through DSR.
+
 # AGENTS.md — Jeffrey Emanuel Personal Site
+
+## RULE 0.5 - SUITE-WIDE RULES LIVE IN /data/projects/AGENTS.md
+
+The suite-wide rules in **`/data/projects/AGENTS.md`** bind you here too. Read it. Two sections
+are load-bearing for perf work and are NOT duplicated below, so they cannot drift out of sync:
+
+- **`## Named Reward-Hacking Patterns (ALL FORBIDDEN)`** — 12 named patterns, several already
+  observed in this suite: gate self-weakening (and the exact price of a legitimate gate fix),
+  proof-class inflation, golden regeneration reflex, commit-stream pumping, tautological tests,
+  easy-lever cherry-picking, close-pump abuse, scope-splitting, spec-editing as progress,
+  conformance metastasis, dependency smuggling, bench-path hardcoding.
+- **`### Work-Graph Discipline`** — JSONL is truth and `beads.db` is disposable, `br sync
+  --import-only` after every pull, single-writer on graph structure, closure on cited evidence
+  with blocker beads gated on their named probe, `br dep cycles` stays empty.
+
+The three that most often decide whether a number here is real: a **self-speedup is
+MAINTENANCE, not a win** — a win needs the incumbent live in the SAME invocation; **never
+weaken a gate to land a change**, and if a gate is genuinely defective, meet the evidence
+standard and publish the win/lose split of what the fix admits; and **reporting a loss is a
+success** — one line, revert, next lever, no retraction narrative.
+
+---
 
 ## RULE NUMBER 1 (NEVER EVER EVER FORGET THIS RULE!!!)
 
@@ -193,6 +221,17 @@ The site has a Cmd+K command palette using Fuse.js for fuzzy search:
 * Implemented in `components/command-palette.tsx`
 * Uses keyboard shortcuts and focus management
 
+### Light / Dark Theme
+
+The site is **dark by default for everyone**; light mode is opt-in via the header toggle (or `T`), stored in `localStorage["theme"]`. The OS `prefers-color-scheme` is deliberately ignored. Read the token table at the top of `app/globals.css` before touching colours.
+
+* The inline script in `app/layout.tsx` stamps `dark`/`light` on `<html>` before first paint; `components/theme-provider.tsx` owns the state and must stay in lockstep with it.
+* `dark:` and `light:` are **class-bound** custom variants (never the media query). `tests/unit/theme-css-binding.test.ts` compiles the real stylesheet and fails if that binding regresses.
+* The slate ramp, `white` and `black` are remapped to role tokens that flip per theme (`@theme inline`). **Write markup in the dark vocabulary** (`bg-slate-900`, `text-white`, `border-white/10`, `bg-black/20`) and let the tokens flip. Do not write `dark:`/light-mode class pairs, and never `light:bg-white` or `light:text-black` — `white` is *ink* and `black` is *paper* in light mode.
+* Accent colours (sky, violet, amber, ...) do not flip; use `light:` only for accent tweaks.
+* Anything composed against a hardcoded near-black (the 3D hero, the interactive article components with `background: "#020204"`) gets `className="dark ..."` on its root so it stays a dark island in light mode.
+* Verify visually in both themes; `tests/e2e/theme-toggle.spec.ts` covers the contract.
+
 ---
 
 ## Static Analysis & Type Safety
@@ -216,20 +255,36 @@ If there are errors:
 
 ## Testing
 
-We use **Playwright** for end-to-end testing:
+We use **Vitest** for unit tests (`bun run test`) and **Playwright** for end-to-end tests in `tests/e2e/`:
 
 ```bash
 # Install Playwright browsers (one-time)
 bunx playwright install
 
-# Run E2E tests
-bunx playwright test
+# The pre-push gate: builds the site, then runs desktop Chrome against `next start`
+# (~5 min). Port 3000 must be free; it never reuses a running server.
+bun run test:e2e:gate
+
+# Iterating on a spec: same suite against the webpack dev server (reuses one on :3000)
+bunx playwright test --project=chromium tests/e2e/tldr.spec.ts
+
+# Opt-in projects the gate skips (see playwright.config.ts):
+bunx playwright test --project=diagnostics   # `_*.spec.ts` probes left from debugging sessions
+bunx playwright test --project=production    # post-deploy check of jeffreyemanuel.com
 ```
 
-Test files live in the project root or a `tests/` directory. Tests should:
+`bun run test` (Vitest) does not run `tests/e2e/`. Nothing ran the Playwright suite before
+Dec 2, 2026, and it had sat at 34-39 failures for months: specs still expected a
+`tablist` the projects page dropped, labels a button no longer had, and typed into inputs
+before React hydrated. Run the gate before pushing so it cannot rot again.
+
+Tests should:
 * Cover critical user flows (navigation, search, 3D scene loading)
 * Use realistic scenarios, not mocked data
 * Verify the site works across viewport sizes
+* Wait for hydration before typing or pressing shortcuts. The header theme toggle reads
+  "Switch color theme" in server HTML and "Switch to dark/light mode" once React has run;
+  `waitForHydration` in `tests/e2e/tldr.spec.ts` waits for that.
 
 ---
 
@@ -240,7 +295,8 @@ The site deploys automatically to Vercel on push to `main`.
 **Before pushing:**
 1. Ensure `bun run build` succeeds locally
 2. Check for TypeScript errors with `bun tsc --noEmit`
-3. Verify the dev server works: `bun dev`
+3. Run the unit tests: `bun run test`
+4. Run the end-to-end gate: `bun run test:e2e:gate` (it must pass; fix or report any failure)
 
 **Vercel Configuration:**
 * Framework: Next.js
@@ -516,3 +572,15 @@ Currently the site is mostly static with no external API dependencies for core f
 | `app/layout.tsx` | Root layout with metadata |
 | `tailwind.config.ts` | Tailwind configuration |
 | `next.config.mjs` | Next.js configuration |
+
+For any web requests you must make with curl or otherwise, identify yourself honestly: use a User-Agent that names this project, e.g. "jeffrey_emanuel_personal_site-agent (+https://github.com/Dicklesworthstone/jeffrey_emanuel_personal_site)". Never borrow another product's or company's crawler or client User-Agent, and never spoof a client to get past a block.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->

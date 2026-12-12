@@ -6,6 +6,8 @@ import { siteConfig } from "@/lib/content";
 import ClientShell from "@/components/client-shell";
 import { GoogleAnalytics } from "@/components/analytics";
 
+import { ThemeProvider } from "@/components/theme-provider";
+
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 const sourceSerif = Source_Serif_4({ subsets: ["latin"], variable: "--font-serif" });
 
@@ -29,10 +31,9 @@ export const viewport = {
   maximumScale: 5,
   userScalable: true,
   viewportFit: "cover", // For iPhone X+ notch
-  themeColor: [
-    { media: "(prefers-color-scheme: dark)", color: "#020617" },
-    { media: "(prefers-color-scheme: light)", color: "#020617" },
-  ],
+  // A single (media-less) tag: the theme is chosen by the site's own toggle,
+  // not the OS, and ThemeProvider rewrites this value when it changes.
+  themeColor: "#020617",
 };
 
 export const metadata: Metadata = {
@@ -82,15 +83,28 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" className="scroll-smooth bg-slate-950 text-slate-100" suppressHydrationWarning>
       <head>
         {/* Preconnect to external domains for faster resource loading */}
-        {/* Google Analytics - preconnect with crossorigin for faster script loading */}
-        <link rel="preconnect" href="https://www.googletagmanager.com" crossOrigin="anonymous" />
-        <link rel="dns-prefetch" href="https://www.googletagmanager.com" />
-        {/* Google Analytics additional domain for data collection */}
-        <link rel="preconnect" href="https://www.google-analytics.com" />
-        <link rel="dns-prefetch" href="https://www.google-analytics.com" />
+        {/* Google Analytics - only when a measurement ID is configured, so a
+            build without GA opens no idle sockets to Google. */}
+        {gaId && (
+          <>
+            <link rel="preconnect" href="https://www.googletagmanager.com" crossOrigin="anonymous" />
+            <link rel="dns-prefetch" href="https://www.googletagmanager.com" />
+            <link rel="preconnect" href="https://www.google-analytics.com" />
+            <link rel="dns-prefetch" href="https://www.google-analytics.com" />
+          </>
+        )}
         {/* GitHub for project links and avatars */}
         <link rel="dns-prefetch" href="https://github.com" />
         <link rel="dns-prefetch" href="https://avatars.githubusercontent.com" />
+        {/* Pre-paint theme stamp. Runs synchronously so a light-mode visitor
+            never sees a dark first frame. Dark is the default for everyone;
+            only an explicitly stored "light" opts in (never the OS setting).
+            Must stay in lockstep with resolveStoredTheme() in theme-provider. */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){var t="dark";try{if(localStorage.getItem("theme")==="light")t="light"}catch(e){}document.documentElement.classList.add(t);if(t==="light"){var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content","#f8fafc")}})();`,
+          }}
+        />
       </head>
       <body
         className={`${inter.variable} ${sourceSerif.variable} flex min-h-screen flex-col bg-slate-950 text-slate-100 antialiased`}
@@ -103,7 +117,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <Suspense fallback={null}>
           <GoogleAnalytics gaId={gaId} />
         </Suspense>
-        <ClientShell>{children}</ClientShell>
+        <ThemeProvider>
+          <ClientShell>{children}</ClientShell>
+        </ThemeProvider>
       </body>
     </html>
   );

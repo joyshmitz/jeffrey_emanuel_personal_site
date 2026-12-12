@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState, useMemo, useCallback, useEffect, useId } from "react";
-import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
+import React, { useState, useMemo, useCallback, useEffect } from "react";
+import { motion, AnimatePresence, useInView } from "framer-motion";
 import Link from "next/link";
 import {
   LayoutGrid,
@@ -29,7 +29,8 @@ import {
 import { flywheelTools, flywheelDescription, type FlywheelTool } from "@/lib/content";
 import { cn } from "@/lib/utils";
 import { getColorDefinition } from "@/lib/colors";
-import { formatStarCount } from "@/lib/format-stars";
+import { formatStarCount, formatStarCountFull } from "@/lib/format-stars";
+import tldrToolStars from "@/lib/data/tldr-tool-stars.json";
 import { useHapticFeedback } from "@/hooks/use-haptic-feedback";
 import BottomSheet from "@/components/bottom-sheet";
 import Magnetic from "@/components/magnetic";
@@ -52,6 +53,13 @@ const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
   Sparkles,
 };
 
+// Star total derived from the same snapshot the TLDR diagram uses, so the
+// badge cannot drift from the per-tool numbers shown elsewhere.
+// Skip the file's top-level `fetchedAt` ISO string: only numeric entries are tool stars.
+const FLYWHEEL_TOTAL_STARS = Object.values(tldrToolStars)
+  .filter((stars): stars is number => typeof stars === "number")
+  .reduce((sum, stars) => sum + stars, 0);
+
 // Layout constants - base values for desktop (scaled down on mobile via CSS transform)
 const CONTAINER_SIZE = 520;
 const RADIUS = 200;
@@ -61,12 +69,14 @@ const NODE_SIZE = 60;
 // Mobile scale factor - fit 520px into ~300px viewport with padding
 const MOBILE_SCALE = 0.58;
 
-// Calculate node positions in a circle
+// Calculate node positions in a circle.
+// Rounded to 2 decimals: raw trig floats can serialize differently between the
+// server and client engines, causing hydration mismatches in SSR'd SVG.
 function getNodePosition(index: number, total: number) {
   const angle = (index / total) * 2 * Math.PI - Math.PI / 2;
   return {
-    x: CENTER + Math.cos(angle) * RADIUS,
-    y: CENTER + Math.sin(angle) * RADIUS,
+    x: Number((CENTER + Math.cos(angle) * RADIUS).toFixed(2)),
+    y: Number((CENTER + Math.sin(angle) * RADIUS).toFixed(2)),
   };
 }
 
@@ -78,8 +88,8 @@ function getCurvedPath(from: { x: number; y: number }, to: { x: number; y: numbe
 
   // Pull control point toward center for a nice curve
   const pullFactor = 0.3;
-  const controlX = midX + (CENTER - midX) * pullFactor;
-  const controlY = midY + (CENTER - midY) * pullFactor;
+  const controlX = (midX + (CENTER - midX) * pullFactor).toFixed(2);
+  const controlY = (midY + (CENTER - midY) * pullFactor).toFixed(2);
 
   return `M ${from.x} ${from.y} Q ${controlX} ${controlY} ${to.x} ${to.y}`;
 }
@@ -144,7 +154,6 @@ const ConnectionLine = React.memo(function ConnectionLine({
   isActive,
   fromColor,
   toColor,
-  reducedMotion,
   connectionId,
   supportsMotionPath,
   scopeId,
@@ -155,7 +164,6 @@ const ConnectionLine = React.memo(function ConnectionLine({
   isActive: boolean;
   fromColor: string;
   toColor: string;
-  reducedMotion: boolean;
   connectionId: string;
   supportsMotionPath: boolean;
   scopeId: string;
@@ -226,33 +234,31 @@ const ConnectionLine = React.memo(function ConnectionLine({
           opacity: isHighlighted ? 1 : 0.4,
         }}
         transition={{
-          pathLength: { duration: reducedMotion ? 0 : 0.8, ease: "easeOut" },
-          opacity: { duration: reducedMotion ? 0 : 0.3 },
+          pathLength: { duration: 0.8, ease: "easeOut" },
+          opacity: { duration: 0.3 },
         }}
       />
 
       {/* Flowing data pulse */}
-      {!reducedMotion && (
-        <motion.path
-          d={path}
-          fill="none"
-          stroke={`url(#${flowGradientId})`}
-          strokeWidth={isHighlighted ? 3 : 1.5}
-          strokeLinecap="round"
-          strokeDasharray={`4, ${pathLength / 4}`}
-          initial={{ strokeDashoffset: 0 }}
-          animate={{ strokeDashoffset: -pathLength }}
-          transition={{
-            duration: isHighlighted ? 2 : 4,
-            repeat: Infinity,
-            ease: "linear",
-          }}
-          style={{ opacity: isHighlighted ? 0.8 : 0.2 }}
-        />
-      )}
+      <motion.path
+        d={path}
+        fill="none"
+        stroke={`url(#${flowGradientId})`}
+        strokeWidth={isHighlighted ? 3 : 1.5}
+        strokeLinecap="round"
+        strokeDasharray={`4, ${pathLength / 4}`}
+        initial={{ strokeDashoffset: 0 }}
+        animate={{ strokeDashoffset: -pathLength }}
+        transition={{
+          duration: isHighlighted ? 2 : 4,
+          repeat: Infinity,
+          ease: "linear",
+        }}
+        style={{ opacity: isHighlighted ? 0.8 : 0.2 }}
+      />
 
       {/* Flowing particles */}
-      {isActive && !reducedMotion && supportsMotionPath && (
+      {isActive && supportsMotionPath && (
         <>
           <FlowingParticle path={path} delay={0} duration={2} color={color1} enabled={supportsMotionPath} />
           <FlowingParticle path={path} delay={0.7} duration={2} color={color2} enabled={supportsMotionPath} />
@@ -273,7 +279,6 @@ const ToolNode = React.memo(function ToolNode({
   isDimmed,
   onSelect,
   onHover,
-  reducedMotion,
 }: {
   tool: FlywheelTool;
   position: { x: number; y: number };
@@ -281,9 +286,8 @@ const ToolNode = React.memo(function ToolNode({
   isSelected: boolean;
   isConnected: boolean;
   isDimmed: boolean;
-  onSelect: () => void;
-  onHover: (hovering: boolean) => void;
-  reducedMotion: boolean;
+  onSelect: (id: string) => void;
+  onHover: (id: string, hovering: boolean) => void;
 }) {
   const Icon = iconMap[tool.icon] || Zap;
   const { lightTap } = useHapticFeedback();
@@ -291,13 +295,13 @@ const ToolNode = React.memo(function ToolNode({
 
   const handleClick = useCallback(() => {
     lightTap();
-    onSelect();
-  }, [lightTap, onSelect]);
+    onSelect(tool.id);
+  }, [lightTap, onSelect, tool.id]);
 
   const handleHoverInternal = useCallback((hovering: boolean) => {
     setIsHovered(hovering);
-    onHover(hovering);
-  }, [onHover]);
+    onHover(tool.id, hovering);
+  }, [onHover, tool.id]);
 
   return (
     <motion.div
@@ -309,21 +313,17 @@ const ToolNode = React.memo(function ToolNode({
         height: NODE_SIZE,
         zIndex: isSelected ? 30 : isConnected ? 20 : 10,
       }}
-      initial={{ scale: 0, opacity: 0 }}
+      initial={{ scale: 0.8, opacity: 0 }}
       animate={{
         scale: 1,
         opacity: isDimmed ? 0.35 : 1,
       }}
-      transition={
-        reducedMotion
-          ? { duration: 0 }
-          : {
-              type: "spring",
-              stiffness: 260,
-              damping: 20,
-              delay: index * 0.05,
-            }
-      }
+      transition={{
+        type: "spring",
+        stiffness: 260,
+        damping: 20,
+        delay: index * 0.05,
+      }}
     >
       <Magnetic strength={0.25}>
         <motion.button
@@ -344,8 +344,8 @@ const ToolNode = React.memo(function ToolNode({
               ? "border-white/30 bg-white/10"
               : "border-white/10 bg-slate-900/80 hover:border-white/25 hover:bg-white/10"
           )}
-          whileHover={reducedMotion ? {} : { scale: 1.05 }}
-          whileTap={reducedMotion ? {} : { scale: 0.95 }}
+          whileHover={{ scale: 1.05 }}
+          whileTap={{ scale: 0.95 }}
         >
           {/* Noise Overlay */}
           <div 
@@ -361,7 +361,7 @@ const ToolNode = React.memo(function ToolNode({
             )}
             initial={{ opacity: 0 }}
             animate={{ opacity: isSelected ? 0.6 : isConnected ? 0.35 : isHovered ? 0.3 : 0.15 }}
-            transition={{ duration: reducedMotion ? 0 : 0.3 }}
+            transition={{ duration: 0.3 }}
           />
 
           {/* Icon with Chromatic Aberration on hover */}
@@ -373,7 +373,7 @@ const ToolNode = React.memo(function ToolNode({
             )}
           >
             <AnimatePresence>
-              {isHovered && !reducedMotion && (
+              {isHovered && (
                 <>
                   <motion.div 
                     initial={{ opacity: 0, x: 0 }}
@@ -407,9 +407,15 @@ const ToolNode = React.memo(function ToolNode({
   );
 });
 
-const CenterHub = React.memo(function CenterHub({ reducedMotion }: { reducedMotion: boolean }) {
+const CenterHub = React.memo(function CenterHub() {
+  // The glow is a JS-driven box-shadow loop; only run it while the hub is on
+  // screen so /projects does not tick a framer frame loop at idle forever.
+  const hubRef = React.useRef<HTMLDivElement>(null);
+  const inView = useInView(hubRef, { margin: "100px" });
+  const animateGlow = inView;
   return (
     <div
+      ref={hubRef}
       className="absolute"
       style={{
         left: CENTER - 32,
@@ -421,7 +427,7 @@ const CenterHub = React.memo(function CenterHub({ reducedMotion }: { reducedMoti
       <motion.div
         className="flex h-full w-full items-center justify-center rounded-full border border-violet-500/40 bg-violet-500/20"
         animate={
-          reducedMotion
+          !animateGlow
             ? {}
             : {
                 boxShadow: [
@@ -444,14 +450,12 @@ const RichTooltip = React.memo(function RichTooltip({
   tool,
   position,
   containerSize,
-  reducedMotion,
   onMouseEnter,
   onMouseLeave,
 }: {
   tool: FlywheelTool;
   position: { x: number; y: number };
   containerSize: number;
-  reducedMotion: boolean;
   onMouseEnter: () => void;
   onMouseLeave: () => void;
 }) {
@@ -475,10 +479,10 @@ const RichTooltip = React.memo(function RichTooltip({
 
   return (
     <motion.div
-      initial={reducedMotion ? { opacity: 0 } : { opacity: 0, x: isRightHalf ? 10 : -10 }}
+      initial={{ opacity: 0, x: isRightHalf ? 10 : -10 }}
       animate={{ opacity: 1, x: 0 }}
-      exit={reducedMotion ? { opacity: 0 } : { opacity: 0, x: isRightHalf ? 10 : -10 }}
-      transition={{ duration: reducedMotion ? 0.1 : 0.2 }}
+      exit={{ opacity: 0, x: isRightHalf ? 10 : -10 }}
+      transition={{ duration: 0.2 }}
       style={tooltipStyle}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
@@ -584,19 +588,17 @@ const RichTooltip = React.memo(function RichTooltip({
 const ToolDetailPanel = React.memo(function ToolDetailPanel({
   tool,
   onClose,
-  reducedMotion,
 }: {
   tool: FlywheelTool;
   onClose: () => void;
-  reducedMotion: boolean;
 }) {
   const Icon = iconMap[tool.icon] || Zap;
 
   return (
     <motion.div
-      initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 20 }}
+      initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
-      exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 20 }}
+      exit={{ opacity: 0, y: 20 }}
       transition={{ duration: 0.3 }}
       className="relative overflow-hidden rounded-2xl border border-white/10 bg-slate-900/90 backdrop-blur-xl"
     >
@@ -713,16 +715,14 @@ function PlaceholderPanel() {
 // Ecosystem vitality badge component
 const EcosystemVitalityBadge = React.memo(function EcosystemVitalityBadge({
   toolCount,
-  reducedMotion,
 }: {
   toolCount: number;
-  reducedMotion: boolean;
 }) {
   return (
     <motion.div
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: reducedMotion ? 0 : 0.5, delay: reducedMotion ? 0 : 0.8 }}
+      transition={{ duration: 0.5, delay: 0.8 }}
       className="mt-6 flex justify-center"
     >
       <div className="inline-flex items-center gap-3 rounded-full border border-violet-500/20 bg-violet-500/5 px-4 py-2 backdrop-blur-sm">
@@ -737,24 +737,20 @@ const EcosystemVitalityBadge = React.memo(function EcosystemVitalityBadge({
 
         <div className="h-4 w-px bg-violet-500/30" />
 
-        {/* Stars estimate */}
-        <div className="flex items-center gap-1.5">
-          <span className="text-sm font-semibold text-white">10K+</span>
-          <span className="text-xs text-slate-400">GitHub stars</span>
+        {/* Stars across the flywheel tools (snapshot in lib/data/tldr-tool-stars.json) */}
+        <div
+          className="flex items-center gap-1.5"
+          title={`${formatStarCountFull(FLYWHEEL_TOTAL_STARS)} GitHub stars across the ${toolCount} flywheel tools (snapshot: lib/data/tldr-tool-stars.json)`}
+        >
+          <span className="text-sm font-semibold text-white">{formatStarCount(FLYWHEEL_TOTAL_STARS)}+</span>
+          <span className="text-xs text-slate-400">stars across the tools</span>
         </div>
 
         <div className="h-4 w-px bg-violet-500/30" />
 
         {/* Synergy indicator */}
         <div className="flex items-center gap-1">
-          <motion.div
-            className="h-2 w-2 rounded-full bg-emerald-400"
-            animate={reducedMotion ? {} : {
-              scale: [1, 1.3, 1],
-              opacity: [0.7, 1, 0.7],
-            }}
-            transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
-          />
+          <span className="h-2 w-2 rounded-full bg-emerald-400" aria-hidden="true" />
           <span className="text-xs text-emerald-400">Active</span>
         </div>
       </div>
@@ -767,11 +763,9 @@ export default function FlywheelVisualization() {
   const [hoveredToolId, setHoveredToolId] = useState<string | null>(null);
   const [tooltipToolId, setTooltipToolId] = useState<string | null>(null);
   const hoverTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-  const prefersReducedMotion = useReducedMotion();
-  const reducedMotion = prefersReducedMotion ?? false;
   const supportsMotionPath = useSupportsMotionPath();
   const toolById = useMemo(() => new Map(flywheelTools.map((tool) => [tool.id, tool])), []);
-  const scopeId = useId();
+  const scopeId = "flywheel-viz";
 
   const activeToolId = selectedToolId || hoveredToolId;
   // Show detail panel for hovered tool (desktop) or selected tool (mobile/click)
@@ -814,6 +808,14 @@ export default function FlywheelVisualization() {
       setTooltipToolId(null);
     }, 150);
   }, []);
+
+  const handleNodeHover = useCallback((toolId: string, hovering: boolean) => {
+    if (hovering) {
+      handleNodeHoverStart(toolId);
+    } else {
+      handleNodeHoverEnd();
+    }
+  }, [handleNodeHoverStart, handleNodeHoverEnd]);
 
   const handleTooltipEnter = useCallback(() => {
     // Cancel the hide timeout when mouse enters tooltip
@@ -907,11 +909,15 @@ export default function FlywheelVisualization() {
         </p>
       </div>
 
-      <div className="grid gap-8 lg:grid-cols-[1fr,340px] xl:grid-cols-[1fr,380px]">
+      <div className="grid gap-8 lg:grid-cols-[1fr_340px] xl:grid-cols-[1fr_380px]">
         {/* Flywheel visualization */}
+        {/* role="group", not role="img": the diagram contains focusable tool
+            nodes, and "img" promises a single atomic graphic with no interactive
+            descendants (axe: nested-interactive). "group" keeps the accessible
+            name while allowing the controls inside it. */}
         <div
           className="relative flex flex-col items-center justify-center"
-          role="img"
+          role="group"
           aria-label="Interactive flywheel showing tool connections"
         >
           {/* Mobile-responsive wrapper: scales 520px flywheel to fit smaller screens */}
@@ -982,7 +988,6 @@ export default function FlywheelVisualization() {
                     isActive={highlighted && !!selectedToolId}
                     fromColor={fromTool.color}
                     toColor={toTool.color}
-                    reducedMotion={reducedMotion}
                     connectionId={`${from}-${to}`}
                     supportsMotionPath={supportsMotionPath}
                     scopeId={scopeId}
@@ -992,7 +997,7 @@ export default function FlywheelVisualization() {
             </svg>
 
             {/* Center hub */}
-            <CenterHub reducedMotion={reducedMotion} />
+            <CenterHub />
 
             {/* Tool nodes */}
             {flywheelTools.map((tool, index) => (
@@ -1004,11 +1009,8 @@ export default function FlywheelVisualization() {
                 isSelected={tool.id === selectedToolId}
                 isConnected={isToolConnected(tool.id)}
                 isDimmed={!!activeToolId && tool.id !== activeToolId && !isToolConnected(tool.id)}
-                onSelect={() => handleSelectTool(tool.id)}
-                onHover={(hovering) =>
-                  hovering ? handleNodeHoverStart(tool.id) : handleNodeHoverEnd()
-                }
-                reducedMotion={reducedMotion}
+                onSelect={handleSelectTool}
+                onHover={handleNodeHover}
               />
             ))}
 
@@ -1021,7 +1023,6 @@ export default function FlywheelVisualization() {
                     tool={tooltipTool}
                     position={positions[tooltipToolId]}
                     containerSize={CONTAINER_SIZE}
-                    reducedMotion={reducedMotion}
                     onMouseEnter={handleTooltipEnter}
                     onMouseLeave={handleTooltipLeave}
                   />
@@ -1033,7 +1034,6 @@ export default function FlywheelVisualization() {
           {/* Ecosystem vitality badge */}
           <EcosystemVitalityBadge
             toolCount={flywheelTools.length}
-            reducedMotion={reducedMotion}
           />
         </div>
 
@@ -1045,7 +1045,6 @@ export default function FlywheelVisualization() {
                 key={displayedTool.id}
                 tool={displayedTool}
                 onClose={handleCloseDetail}
-                reducedMotion={reducedMotion}
               />
             ) : (
               <PlaceholderPanel key="placeholder" />

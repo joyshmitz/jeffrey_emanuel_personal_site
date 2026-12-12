@@ -124,7 +124,7 @@ const StargazerAvatar = memo(function StargazerAvatar({
         duration: prefersReducedMotion ? 0 : 0.3,
       }}
       whileHover={prefersReducedMotion ? {} : { scale: 1.1, zIndex: 10 }}
-      aria-label={`${stargazer.name} from ${stargazer.company || "GitHub"} - view profile`}
+      aria-label={`${stargazer.name} from ${stargazer.company || "GitHub"} - view profile (opens in a new tab)`}
     >
       {/* Avatar image */}
       <Image
@@ -365,8 +365,8 @@ export function NotableStargazers({
         )}
       >
         <div className="mb-3 flex items-center gap-2 text-sm font-medium text-slate-300">
-          <Star className="h-4 w-4 text-violet-400" />
-          Notable developers using this
+          <Star className="h-4 w-4 text-violet-400" aria-hidden="true" />
+          Notable stargazers
         </div>
 
         <AvatarStrip
@@ -436,14 +436,14 @@ export function NotableStargazers({
       {/* Stale data warning */}
       {isStale && (
         <motion.div
-          className="mt-4 flex items-center gap-1 text-xs text-slate-600"
+          className="mt-4 flex items-center gap-1 text-xs text-slate-400"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ delay: 0.5 }}
         >
           <ExternalLink className="h-3 w-3" />
           Data last updated{" "}
-          <time dateTime={stargazerData.lastUpdated} suppressHydrationWarning>
+          <time dateTime={stargazerData.lastUpdated}>
             {new Date(stargazerData.lastUpdated).toLocaleDateString("en-US", {
               month: "short",
               day: "numeric",

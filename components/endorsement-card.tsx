@@ -70,7 +70,7 @@ const sourceConfig: Record<
   },
   other: {
     icon: Quote,
-    label: "Quote",
+    label: "Source",
     accentColor: "text-amber-400",
     spotlightColor: "251, 191, 36",
     hoverBorder: "group-hover:border-amber-500/30",
@@ -139,10 +139,10 @@ export function EndorsementCard({
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
       className={cn(
-        "group relative flex flex-col overflow-hidden rounded-2xl sm:rounded-3xl border border-white/5 bg-black/20",
-        "transition-all duration-300 ease-out",
-        "hover:bg-black/40 hover:scale-[1.01] hover:shadow-xl hover:shadow-black/40",
-        "focus-within:scale-[1.01] focus-within:shadow-xl focus-within:shadow-black/40",
+        // card-raised owns radius, tint, border, shadow and the hover lift/scale
+        "card-raised group relative flex flex-col overflow-hidden",
+        // Skip rendering work while offscreen; hint = median height (220px @1280, 259px @390)
+        "cv-auto [--cv-height:240px]",
         config.hoverBorder,
         // Variant-specific padding and sizing
         isCompact && "p-4",
@@ -192,7 +192,7 @@ export function EndorsementCard({
             </span>
           </div>
           {date && !isCompact && (
-            <span className="text-xs text-slate-600">{date}</span>
+            <span className="text-xs text-slate-400">{date}</span>
           )}
         </div>
 
@@ -286,8 +286,12 @@ export function EndorsementCard({
         href={sourceUrl}
         target="_blank"
         rel="noopener noreferrer"
-        className="block focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/50 rounded-2xl sm:rounded-3xl"
-        aria-label={`View ${author}'s endorsement on ${config.label}`}
+        className="block focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/50 rounded-2xl"
+        aria-label={
+          source === "other"
+            ? `View the source of ${author}'s endorsement (opens in a new tab)`
+            : `View ${author}'s endorsement on ${config.label} (opens in a new tab)`
+        }
       >
         {cardContent}
       </a>

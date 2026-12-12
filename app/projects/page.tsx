@@ -1,13 +1,13 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
-import { motion, AnimatePresence, LayoutGroup, useReducedMotion } from "framer-motion";
+import { useState, useMemo } from "react";
+import { motion, AnimatePresence, LayoutGroup } from "framer-motion";
 import SectionShell from "@/components/section-shell";
 import BentoGrid from "@/components/bento-grid";
 import FlywheelVisualization from "@/components/flywheel-visualization";
 import ErrorBoundary from "@/components/error-boundary";
 import { projects } from "@/lib/content";
-import { GitBranch, Layers, Zap, Beaker, Box, Workflow, Tag, X, Repeat } from "lucide-react";
+import { GitBranch, Layers, Zap, Beaker, Box, Workflow, Tag, X, Repeat, Puzzle } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const filters = [
@@ -17,6 +17,7 @@ const filters = [
   { id: "oss", label: "Open Source", icon: GitBranch },
   { id: "rust-port", label: "Rust Ports", icon: Repeat },
   { id: "flywheel", label: "Flywheel", icon: Workflow },
+  { id: "frankensuite", label: "FrankenSuite", icon: Puzzle },
 ] as const;
 
 // Extract all unique tags and count occurrences
@@ -36,15 +37,6 @@ const popularTags = Object.entries(tagCounts)
 export default function ProjectsPage() {
   const [activeFilter, setActiveFilter] = useState<typeof filters[number]["id"]>("all");
   const [selectedTags, setSelectedTags] = useState<Set<string>>(new Set());
-  const [mountKey, setMountKey] = useState(0);
-  const prefersReducedMotion = useReducedMotion();
-
-  // Force re-animation on client-side navigation by incrementing key on mount
-  // This is intentional to re-trigger AnimatePresence animations on navigation
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- Intentional one-time trigger on navigation
-    setMountKey((k) => k + 1);
-  }, []);
 
   const toggleTag = (tag: string) => {
     setSelectedTags((prev) => {
@@ -69,6 +61,8 @@ export default function ProjectsPage() {
       if (activeFilter !== "all") {
         if (activeFilter === "flywheel") {
           passesCategory = project.tags.includes("Flywheel");
+        } else if (activeFilter === "frankensuite") {
+          passesCategory = project.tags.includes("FrankenSuite");
         } else {
           passesCategory = project.kind === activeFilter;
         }
@@ -85,21 +79,22 @@ export default function ProjectsPage() {
   }, [activeFilter, selectedTags]);
 
   const showFlywheel = activeFilter === "all" || activeFilter === "flywheel";
+  const isFiltering = selectedTags.size > 0 || activeFilter !== "all";
 
   return (
     <SectionShell
       id="projects"
       icon={Zap}
-      eyebrow="The Constellation"
+      eyebrow={`${projects.length} projects`}
       title="A catalog of experiments and products"
       kicker="Explore the ecosystem of tools, protocols, and research papers I've built. Filter by category or browse the full grid."
       headingLevel={1}
     >
       {/* Filter Controls */}
       <LayoutGroup>
-        <nav
+        <div
           className="mb-4 sm:mb-6 flex flex-wrap justify-center gap-1.5 sm:gap-2"
-          role="tablist"
+          role="group"
           aria-label="Filter projects by category"
         >
           {filters.map((filter) => {
@@ -110,11 +105,9 @@ export default function ProjectsPage() {
                 type="button"
                 key={filter.id}
                 onClick={() => setActiveFilter(filter.id)}
-                role="tab"
-                aria-selected={isActive}
-                aria-controls="projects-grid"
+                aria-pressed={isActive}
                 className={cn(
-                  "relative flex items-center gap-1.5 sm:gap-2 rounded-full px-3 sm:px-4 py-2 text-xs sm:text-sm font-medium transition-colors",
+                  "relative flex min-h-10 items-center gap-1.5 sm:gap-2 rounded-full px-3 sm:px-4 py-2 text-xs sm:text-sm font-medium transition-colors",
                   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2 focus-visible:ring-offset-black",
                   isActive
                     ? "text-white"
@@ -123,28 +116,28 @@ export default function ProjectsPage() {
               >
                 {isActive && (
                   <motion.div
-                    layoutId={prefersReducedMotion ? undefined : "activeFilter"}
+                    layoutId="activeFilter"
                     className="absolute inset-0 rounded-full bg-white/10 ring-1 ring-inset ring-white/20"
-                    transition={prefersReducedMotion ? { duration: 0 } : { type: "spring", bounce: 0.2, duration: 0.6 }}
+                    transition={{ type: "spring", bounce: 0.2, duration: 0.6 }}
                   />
                 )}
-                <Icon className="relative z-10 h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                <Icon className="relative z-10 h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
                 <span className="relative z-10">{filter.label}</span>
               </button>
             );
           })}
-        </nav>
+        </div>
       </LayoutGroup>
 
       {/* Flywheel Visualization - only shown for "all" or "flywheel" filters */}
-      <AnimatePresence mode="wait">
+      <AnimatePresence mode="wait" initial={false}>
         {showFlywheel && (
           <motion.div
-            key={`flywheel-${mountKey}`}
-            initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: "auto" }}
-            exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, height: 0 }}
-            transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.3, ease: "easeInOut" }}
+            key="flywheel-section"
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={{ duration: 0.25, ease: "easeOut" }}
             className="mb-12 sm:mb-16 overflow-hidden"
           >
             <div className="rounded-2xl sm:rounded-3xl border border-white/10 bg-gradient-to-b from-violet-950/20 via-black/40 to-black/20 p-4 sm:p-6 md:p-8 lg:p-12 backdrop-blur-sm">
@@ -173,10 +166,10 @@ export default function ProjectsPage() {
             <button
               type="button"
               onClick={clearTags}
-              className="ml-2 flex items-center gap-1 rounded-full bg-violet-500/20 px-2 py-0.5 text-xs font-medium text-violet-300 transition-colors hover:bg-violet-500/30"
+              className="ml-2 flex min-h-10 items-center gap-1 rounded-full bg-violet-500/20 px-2.5 py-0.5 text-xs font-medium text-violet-300 transition-colors hover:bg-violet-500/30"
               aria-label={`Clear ${selectedTags.size} selected tags`}
             >
-              <X className="h-3 w-3" />
+              <X className="h-3 w-3" aria-hidden="true" />
               Clear ({selectedTags.size})
             </button>
           )}
@@ -196,7 +189,7 @@ export default function ProjectsPage() {
                 onClick={() => toggleTag(tag)}
                 aria-pressed={isSelected}
                 className={cn(
-                  "rounded-full px-2.5 sm:px-3 py-1 sm:py-1.5 text-xs font-medium transition-all",
+                  "inline-flex min-h-10 items-center rounded-full px-2.5 sm:px-3 py-1 sm:py-1.5 text-xs font-medium transition-all",
                   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2 focus-visible:ring-offset-black",
                   isSelected
                     ? "bg-violet-500/30 text-violet-200 ring-1 ring-inset ring-violet-500/50"
@@ -211,9 +204,13 @@ export default function ProjectsPage() {
         </div>
       </div>
 
-      {/* Results count indicator */}
-      {(selectedTags.size > 0 || activeFilter !== "all") && (
-        <div className="mb-6 text-center">
+      {/* Results count indicator - a persistent live region so filter changes are announced */}
+      <div
+        role="status"
+        aria-live="polite"
+        className={cn("text-center", isFiltering && "mb-6")}
+      >
+        {isFiltering && (
           <p className="text-sm text-slate-400">
             Showing <span className="font-semibold text-white">{filteredProjects.length}</span>{" "}
             {filteredProjects.length === 1 ? "project" : "projects"}
@@ -221,15 +218,14 @@ export default function ProjectsPage() {
               <span> matching {selectedTags.size === 1 ? "tag" : "tags"}</span>
             )}
           </p>
-        </div>
-      )}
+        )}
+      </div>
 
       {/* The Grid - moves up immediately when flywheel is hidden */}
       <motion.div
         id="projects-grid"
-        role="tabpanel"
-        layout={!prefersReducedMotion}
-        transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.3, ease: "easeInOut" }}
+        layout="position"
+        transition={{ duration: 0.3, ease: "easeInOut" }}
       >
         <ErrorBoundary
           fallback={
@@ -253,7 +249,7 @@ export default function ProjectsPage() {
           >
             GitHub profile
           </a>{" "}
-          for the full archive of 90+ repos.
+          for the full archive of 200+ repos.
         </p>
       </div>
     </SectionShell>

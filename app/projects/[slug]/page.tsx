@@ -17,9 +17,23 @@ import {
 } from "lucide-react";
 import { getProjectBySlug, getProjectSlugs, type Project } from "@/lib/content";
 import { JsonLd } from "@/components/json-ld";
-import SectionShell from "@/components/section-shell";
-import { cn } from "@/lib/utils";
+import SectionShell, { SectionSubhead } from "@/components/section-shell";
+import { cn, formatDate } from "@/lib/utils";
 import NotableStargazersWrapper from "@/components/notable-stargazers-wrapper";
+import type { StargazerIntelligence } from "@/lib/stargazer-types";
+import stargazerIntelligenceJson from "@/lib/data/stargazer-intelligence.json";
+
+const stargazerIntelligence = stargazerIntelligenceJson as unknown as Partial<StargazerIntelligence>;
+
+/** Per-repo stargazer data, or null when the CI data has nothing to show for it. */
+function getRepoStargazerInfo(repoKey: string | undefined) {
+  if (!repoKey) return null;
+  const repo = stargazerIntelligence.byRepo?.[repoKey];
+  if (!repo || !Array.isArray(repo.topStargazers) || repo.topStargazers.length === 0) return null;
+  const lastUpdated =
+    typeof stargazerIntelligence.lastUpdated === "string" ? stargazerIntelligence.lastUpdated : "";
+  return { lastUpdated };
+}
 
 // Map project slugs to GitHub repo names used in stargazer-intelligence.json
 const SLUG_TO_REPO: Record<string, string> = {
@@ -30,6 +44,11 @@ const SLUG_TO_REPO: Record<string, string> = {
   "cass-memory-system": "cass_memory_system",
   "cass": "coding_agent_session_search",
   "ultimate-bug-scanner": "ultimate_bug_scanner",
+  "meta-skill": "meta_skill",
+  "frankentui": "frankentui",
+  "beads-rust": "beads_rust",
+  "agentic-coding-flywheel-setup": "agentic_coding_flywheel_setup",
+  "destructive-command-guard": "destructive_command_guard",
 };
 
 type Params = Promise<{ slug: string }>;
@@ -87,6 +106,8 @@ export default async function ProjectDetailPage({ params }: { params: Params }) 
   const starCount = extractStarCount(project.badge);
   const displayBadge = starCount ? null : project.badge;
   const details = project.details;
+  const stargazerRepoKey = SLUG_TO_REPO[slug];
+  const stargazerInfo = getRepoStargazerInfo(stargazerRepoKey);
 
   // Get related projects
   const relatedProjects = details?.relatedProjects
@@ -167,7 +188,7 @@ export default async function ProjectDetailPage({ params }: { params: Params }) 
             {getKindIconNode(project.kind, "h-4 w-4")}
             {project.kind.replace("-", " ")}
           </span>
-          {starCount && (
+          {Boolean(starCount) && (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 px-3 py-1.5 text-xs font-bold text-amber-200 ring-1 ring-inset ring-amber-500/20">
               <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
               {starCount} stars
@@ -185,16 +206,22 @@ export default async function ProjectDetailPage({ params }: { params: Params }) 
           <p className="text-lg leading-relaxed text-slate-300">{project.description}</p>
         </div>
 
-        {/* Notable Stargazers - only show for projects with stargazer data */}
-        {slug && SLUG_TO_REPO[slug] && (
+        {/* Notable stargazers - only rendered when the CI data actually has entries for this repo */}
+        {stargazerRepoKey && stargazerInfo && (
           <div className="mb-12">
-            <h2 className="mb-6 flex items-center gap-3 text-xl font-bold text-white">
-              <Users className={cn("h-5 w-5", accentColor)} />
-              Notable Developers Using This
-            </h2>
+            <SectionSubhead className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <Users className={cn("h-5 w-5", accentColor)} aria-hidden="true" />
+              Notable stargazers
+              {stargazerInfo.lastUpdated && (
+                <span className="text-sm font-medium tracking-normal text-slate-400">
+                  · as of{" "}
+                  <time dateTime={stargazerInfo.lastUpdated}>{formatDate(stargazerInfo.lastUpdated)}</time>
+                </span>
+              )}
+            </SectionSubhead>
             <NotableStargazersWrapper
               variant="project"
-              repoSlug={SLUG_TO_REPO[slug]}
+              repoSlug={stargazerRepoKey}
               maxItems={5}
               showStats={false}
             />
@@ -204,10 +231,10 @@ export default async function ProjectDetailPage({ params }: { params: Params }) 
         {/* Features */}
         {details?.features && details.features.length > 0 && (
           <div className="mb-12">
-            <h2 className="mb-6 flex items-center gap-3 text-xl font-bold text-white">
+            <SectionSubhead className="mb-6 flex items-center gap-3">
               <Check className={cn("h-5 w-5", accentColor)} />
               Features
-            </h2>
+            </SectionSubhead>
             <ul className="grid gap-3 sm:grid-cols-2">
               {details.features.map((feature) => (
                 <li
@@ -225,10 +252,10 @@ export default async function ProjectDetailPage({ params }: { params: Params }) 
         {/* Installation */}
         {details?.installation && (
           <div className="mb-12">
-            <h2 className="mb-6 flex items-center gap-3 text-xl font-bold text-white">
+            <SectionSubhead className="mb-6 flex items-center gap-3">
               <Terminal className={cn("h-5 w-5", accentColor)} />
               Installation
-            </h2>
+            </SectionSubhead>
             <div className="overflow-hidden rounded-xl border border-white/10 bg-black/40">
               <div className="border-b border-white/10 bg-white/5 px-4 py-2">
                 <span className="text-xs font-medium uppercase tracking-wider text-slate-500">
@@ -247,10 +274,10 @@ export default async function ProjectDetailPage({ params }: { params: Params }) 
         {/* Usage */}
         {details?.usage && (
           <div className="mb-12">
-            <h2 className="mb-6 flex items-center gap-3 text-xl font-bold text-white">
+            <SectionSubhead className="mb-6 flex items-center gap-3">
               <BookOpen className={cn("h-5 w-5", accentColor)} />
               Usage
-            </h2>
+            </SectionSubhead>
             <div className="overflow-hidden rounded-xl border border-white/10 bg-black/40">
               <div className="border-b border-white/10 bg-white/5 px-4 py-2">
                 <span className="text-xs font-medium uppercase tracking-wider text-slate-500">
@@ -284,10 +311,10 @@ export default async function ProjectDetailPage({ params }: { params: Params }) 
         {/* Related Projects */}
         {relatedProjects.length > 0 && (
           <div className="mb-12">
-            <h2 className="mb-6 flex items-center gap-3 text-xl font-bold text-white">
+            <SectionSubhead className="mb-6 flex items-center gap-3">
               <LinkIcon className={cn("h-5 w-5", accentColor)} />
               Related Projects
-            </h2>
+            </SectionSubhead>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {relatedProjects.map((related) => (
                 <Link

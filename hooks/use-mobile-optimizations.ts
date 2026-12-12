@@ -109,12 +109,14 @@ function detectCapabilities(): DeviceCapabilities {
     "(prefers-reduced-motion: reduce)"
   ).matches;
 
-  // Low memory detection (Chrome only)
+  // Low memory detection (Chrome only). Safari never exposes deviceMemory, so
+  // "unknown" must not be read as "low" — that made every iPhone score
+  // medium-tier regardless of hardware.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const hasLowMemory = (navigator as any).deviceMemory
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     ? (navigator as any).deviceMemory <= 4
-    : isMobile;
+    : false;
 
   // Low power mode detection (heuristic: iOS low power mode reduces CPU frequency)
   const isLowPowerMode = isSlowConnection || hasLowMemory;
@@ -221,15 +223,41 @@ function getInitialCapabilities(): DeviceCapabilities {
  * Hook to get device capabilities and quality settings for Three.js rendering.
  * Re-evaluates on visibility change and orientation change.
  */
+/**
+ * Value-equality for capability snapshots. Every consumer keys `useMemo`
+ * geometry on the capabilities/quality object, so a fresh-but-identical
+ * object on tab-return or rotation used to rebuild whole Three.js scenes.
+ */
+function sameCapabilities(a: DeviceCapabilities, b: DeviceCapabilities): boolean {
+  return (
+    a.tier === b.tier &&
+    a.isMobile === b.isMobile &&
+    a.isSlowConnection === b.isSlowConnection &&
+    a.hardwareConcurrency === b.hardwareConcurrency &&
+    a.devicePixelRatio === b.devicePixelRatio &&
+    a.prefersReducedMotion === b.prefersReducedMotion &&
+    a.hasLowMemory === b.hasLowMemory &&
+    a.isLowPowerMode === b.isLowPowerMode &&
+    a.maxTextureSize === b.maxTextureSize &&
+    a.supportsWebGL2 === b.supportsWebGL2
+  );
+}
+
 export function useDeviceCapabilities() {
   // Initialize with SSR-safe defaults and honor reduced-motion immediately on client.
   const [capabilities, setCapabilities] = useState<DeviceCapabilities>(() => getInitialCapabilities());
   const [isHydrated, setIsHydrated] = useState(false);
 
+  // Only publish a new object when something actually changed.
+  const applyDetected = () => {
+    const next = detectCapabilities();
+    setCapabilities((prev) => (sameCapabilities(prev, next) ? prev : next));
+  };
+
   // Detect actual capabilities after hydration
   useEffect(() => {
     const hydrationId = setTimeout(() => {
-      setCapabilities(detectCapabilities());
+      applyDetected();
       setIsHydrated(true);
     }, 0);
     return () => clearTimeout(hydrationId);
@@ -239,7 +267,7 @@ export function useDeviceCapabilities() {
     // Re-detect on visibility change (user might have changed power settings)
     const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") {
-        setCapabilities(detectCapabilities());
+        applyDetected();
       }
     };
 
@@ -248,13 +276,13 @@ export function useDeviceCapabilities() {
     // Re-detect on orientation change
     const handleOrientationChange = () => {
       if (orientationTimeout) clearTimeout(orientationTimeout);
-      orientationTimeout = setTimeout(() => setCapabilities(detectCapabilities()), 100);
+      orientationTimeout = setTimeout(applyDetected, 100);
     };
 
     // Listen for reduced motion preference changes
     const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
     const handleMotionChange = () => {
-      setCapabilities(detectCapabilities());
+      applyDetected();
     };
 
     document.addEventListener("visibilitychange", handleVisibilityChange);
@@ -294,17 +322,25 @@ export function useDeviceCapabilities() {
  */
 export function useMobileOptimizations() {
   useEffect(() => {
-    // Only run on mobile devices
     if (typeof window === "undefined") return;
 
-    const isMobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
-    if (!isMobile) return;
+    // Everything below is viewport-metric work, so gate on the API rather than
+    // a UA sniff: iPadOS reports itself as a Mac and narrow desktop windows
+    // still benefit from --mobile-viewport-height tracking the visual viewport.
+    if (!("visualViewport" in window)) return;
 
+    // Skip the style writes when the rounded values haven't changed: visualViewport
+    // fires scroll/resize continuously while the URL bar collapses.
+    let lastViewportHeight: number | null = null;
+    let lastViewportWidth: number | null = null;
     const updateViewportMetrics = () => {
-      const viewportHeight = window.visualViewport?.height || window.innerHeight;
-      const viewportWidth = window.visualViewport?.width || window.innerWidth;
-      document.documentElement.style.setProperty("--mobile-viewport-height", `${Math.round(viewportHeight)}px`);
-      document.documentElement.style.setProperty("--mobile-viewport-width", `${Math.round(viewportWidth)}px`);
+      const viewportHeight = Math.round(window.visualViewport?.height || window.innerHeight);
+      const viewportWidth = Math.round(window.visualViewport?.width || window.innerWidth);
+      if (viewportHeight === lastViewportHeight && viewportWidth === lastViewportWidth) return;
+      lastViewportHeight = viewportHeight;
+      lastViewportWidth = viewportWidth;
+      document.documentElement.style.setProperty("--mobile-viewport-height", `${viewportHeight}px`);
+      document.documentElement.style.setProperty("--mobile-viewport-width", `${viewportWidth}px`);
     };
 
     // NOTE: Removed preventBounce touchmove handler as it was blocking scroll
@@ -312,8 +348,14 @@ export function useMobileOptimizations() {
 
     updateViewportMetrics();
 
+    // Coalesce bursts of viewport events into one write per animation frame.
+    let viewportFrame: number | null = null;
     const handleViewportResize = () => {
-      updateViewportMetrics();
+      if (viewportFrame !== null) return;
+      viewportFrame = requestAnimationFrame(() => {
+        viewportFrame = null;
+        updateViewportMetrics();
+      });
     };
 
     // Add orientation change listener for better UX
@@ -336,6 +378,10 @@ export function useMobileOptimizations() {
       window.visualViewport?.removeEventListener("resize", handleViewportResize);
       window.visualViewport?.removeEventListener("scroll", handleViewportResize);
       window.removeEventListener("orientationchange", handleOrientationChange);
+      if (viewportFrame !== null) {
+        cancelAnimationFrame(viewportFrame);
+        viewportFrame = null;
+      }
       if (orientationTimeout) {
         clearTimeout(orientationTimeout);
         orientationTimeout = null;

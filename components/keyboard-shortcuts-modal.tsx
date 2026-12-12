@@ -9,6 +9,9 @@ import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
 interface KeyboardShortcutsModalProps {
   isOpen: boolean;
   onClose: () => void;
+  /** Whether the unmodified single-key shortcuts (1-8, /, ?, T) are active. */
+  singleKeyEnabled?: boolean;
+  onToggleSingleKey?: () => void;
 }
 
 /**
@@ -18,6 +21,8 @@ interface KeyboardShortcutsModalProps {
 export default function KeyboardShortcutsModal({
   isOpen,
   onClose,
+  singleKeyEnabled = true,
+  onToggleSingleKey,
 }: KeyboardShortcutsModalProps) {
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const lastActiveElement = useRef<HTMLElement | null>(null);
@@ -45,16 +50,21 @@ export default function KeyboardShortcutsModal({
     }
   }, []);
 
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
+
   // Close on Escape
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && isOpen) {
-        onClose();
+        onCloseRef.current();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   // Prevent body scroll when open
   useBodyScrollLock(isOpen);
@@ -123,14 +133,15 @@ export default function KeyboardShortcutsModal({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: 20 }}
             transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className="fixed inset-x-4 top-[max(4rem,7dvh)] z-[101] mx-auto max-w-lg sm:inset-x-auto"
+            className="fixed inset-x-0 top-[max(4rem,7dvh)] z-[101] mx-auto w-[calc(100%-2rem)] max-w-lg"
             role="dialog"
             aria-modal="true"
+            aria-label="Keyboard shortcuts"
             aria-labelledby="shortcuts-title"
           >
             <div
               ref={modalRef}
-              className="rounded-2xl border border-white/10 bg-slate-900/95 p-6 shadow-2xl backdrop-blur-xl"
+              className="max-h-[calc(100dvh-6rem)] overflow-y-auto rounded-2xl border border-white/10 bg-slate-900/95 p-6 shadow-2xl backdrop-blur-xl"
             >
               {/* Header */}
               <div className="mb-6 flex items-center justify-between">
@@ -149,7 +160,7 @@ export default function KeyboardShortcutsModal({
                   ref={closeButtonRef}
                   type="button"
                   onClick={onClose}
-                  className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-white/10 hover:text-white"
+                  className="flex h-11 w-11 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-white/10 hover:text-white"
                   aria-label="Close shortcuts modal"
                 >
                   <X className="h-5 w-5" />
@@ -168,9 +179,49 @@ export default function KeyboardShortcutsModal({
                 <ShortcutSection title="General" shortcuts={generalShortcuts} modifier={modifier} />
               </div>
 
+              {/* Opt-out for single-key shortcuts (WCAG 2.1.4): speech input
+                  and tremors can fire bare keys. Cmd/Ctrl+K stays available and
+                  the command palette lists this help, so it remains reachable. */}
+              {onToggleSingleKey && (
+                <div className="mt-6 flex items-center justify-between gap-4 rounded-lg border border-white/10 bg-white/5 px-3 py-2">
+                  <span id="single-key-shortcuts-label" className="text-sm text-slate-300">
+                    Single-key shortcuts
+                    <span className="block text-xs text-slate-500">
+                      Turn off if bare keys get triggered by dictation or accidental presses.
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={singleKeyEnabled}
+                    aria-labelledby="single-key-shortcuts-label"
+                    onClick={onToggleSingleKey}
+                    className="relative inline-flex h-11 w-16 shrink-0 items-center justify-center"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`relative inline-block h-6 w-11 rounded-full transition-colors ${
+                        singleKeyEnabled ? "bg-sky-500" : "bg-slate-600"
+                      }`}
+                    >
+                      <span
+                        className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform light:bg-slate-950 ${
+                          singleKeyEnabled ? "translate-x-5.5" : "translate-x-0.5"
+                        }`}
+                      />
+                    </span>
+                    <span className="sr-only">{singleKeyEnabled ? "On" : "Off"}</span>
+                  </button>
+                </div>
+              )}
+
               {/* Footer hint */}
               <p className="mt-6 text-center text-xs text-slate-500">
-                Press <Kbd>?</Kbd> anytime to show this help
+                {singleKeyEnabled ? (
+                  <>Press <Kbd>?</Kbd> anytime to show this help</>
+                ) : (
+                  <>Open the command palette (<Kbd>{modifier}</Kbd> <Kbd>K</Kbd>) and search “shortcuts” to show this help</>
+                )}
               </p>
             </div>
           </motion.div>

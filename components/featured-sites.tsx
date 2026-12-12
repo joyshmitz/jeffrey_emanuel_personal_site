@@ -1,8 +1,25 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { motion, useInView, useReducedMotion } from "framer-motion";
-import { ExternalLink, Sparkles, Workflow, Microscope } from "lucide-react";
+import { useState } from "react";
+import Image from "next/image";
+import {
+  ArrowUpRight,
+  Sparkles,
+  Workflow,
+  Microscope,
+  BookOpen,
+  Mail,
+  Terminal,
+  Database,
+  Zap,
+  ChevronDown,
+  FileText,
+  ScanText,
+  GraduationCap,
+  Network,
+  Activity,
+  Music,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { FeaturedSite } from "@/lib/content";
 
@@ -14,7 +31,22 @@ const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
   Sparkles,
   Workflow,
   Microscope,
+  BookOpen,
+  Mail,
+  Terminal,
+  Database,
+  Zap,
+  FileText,
+  ScanText,
+  GraduationCap,
+  Network,
+  Activity,
+  Music,
 };
+
+// On phones the single-column grid of eight OG cards is ~2.6k px tall, so
+// only the first few render until the visitor asks for the rest.
+const MOBILE_VISIBLE_COUNT = 4;
 
 // =============================================================================
 // OG LINK CARD COMPONENT
@@ -22,12 +54,10 @@ const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
 
 interface OgLinkCardProps {
   site: FeaturedSite;
-  index: number;
-  reducedMotion: boolean;
-  isInView: boolean;
+  className?: string;
 }
 
-function OgLinkCard({ site, index, reducedMotion, isInView }: OgLinkCardProps) {
+function OgLinkCard({ site, className }: OgLinkCardProps) {
   const Icon = iconMap[site.icon] || Sparkles;
   const domain = new URL(site.url).hostname;
   const [imageError, setImageError] = useState(false);
@@ -38,30 +68,31 @@ function OgLinkCard({ site, index, reducedMotion, isInView }: OgLinkCardProps) {
     : null;
 
   return (
-    <motion.a
+    <a
       href={site.url}
       target="_blank"
       rel="noopener noreferrer"
-      initial={reducedMotion ? {} : { opacity: 0, y: 24, scale: 0.96 }}
-      animate={isInView ? { opacity: 1, y: 0, scale: 1 } : {}}
-      transition={{
-        duration: reducedMotion ? 0 : 0.5,
-        delay: reducedMotion ? 0 : 0.1 + index * 0.12,
-        ease: [0.22, 1, 0.36, 1],
-      }}
-      className="group relative flex flex-col overflow-hidden rounded-xl border border-slate-800/80 bg-slate-900/90 shadow-lg shadow-slate-950/50 backdrop-blur-sm transition-all duration-300 hover:border-slate-600/80 hover:shadow-xl hover:shadow-violet-500/10"
+      className={cn(
+        // card-raised owns radius, tint, border, shadow and the hover lift/scale
+        "card-raised group relative flex flex-col overflow-hidden pointer-fine:backdrop-blur-sm",
+        // Skip rendering work while offscreen; hint = median height (351px @1280, 332px @390)
+        "cv-auto [--cv-height:350px]",
+        className
+      )}
     >
       {/* OG Image Area - Twitter/Discord style */}
       <div className="relative aspect-[1.91/1] w-full overflow-hidden bg-slate-950">
         {proxiedImageUrl && !imageError ? (
-          // Actual OG Image via proxy
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
+          // Actual OG Image via proxy. next/image resizes the 1200x630 source
+          // down to the card width and negotiates AVIF/WebP; the raw <img> was
+          // shipping fifteen full-size PNGs into ~380px slots.
+          <Image
             src={proxiedImageUrl}
             alt={`${site.title} preview`}
-            className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+            fill
+            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+            className="object-cover transition-transform duration-500 group-hover:scale-105"
             onError={() => setImageError(true)}
-            loading="lazy"
           />
         ) : (
           // Fallback: Gradient with icon
@@ -91,13 +122,18 @@ function OgLinkCard({ site, index, reducedMotion, isInView }: OgLinkCardProps) {
                 </div>
               </div>
             </div>
+            {/* Only when a real preview failed to load, not when the site has no ogImage. */}
+            {imageError && (
+              <span className="absolute bottom-2 right-2 rounded-md bg-slate-950/70 px-1.5 py-0.5 text-[11px] text-slate-400">
+                Preview unavailable
+              </span>
+            )}
           </>
         )}
         {/* Overlay gradient for better text contrast */}
         <div className="absolute inset-0 bg-gradient-to-t from-slate-900/80 via-transparent to-transparent" />
-        {/* Decorative corner elements */}
-        <div className="absolute -right-16 -top-16 h-40 w-40 rounded-full bg-white/[0.02] blur-3xl" />
-        <div className="absolute -bottom-12 -left-12 h-32 w-32 rounded-full bg-white/[0.02] blur-3xl" />
+        {/* The two 2%-white blurred corner glows that used to sit here were
+            invisible on both themes and cost a blur pass per card; removed. */}
       </div>
 
       {/* Content area - like OG link previews */}
@@ -113,7 +149,7 @@ function OgLinkCard({ site, index, reducedMotion, isInView }: OgLinkCardProps) {
             <Icon className="h-2.5 w-2.5 text-white" />
           </div>
           <span className="font-medium">{domain}</span>
-          <ExternalLink className="ml-auto h-3.5 w-3.5 opacity-0 transition-all duration-200 group-hover:opacity-100 group-hover:translate-x-0.5" />
+          <ArrowUpRight className="ml-auto h-3.5 w-3.5 opacity-0 transition-[opacity,transform] duration-200 pointer-coarse:opacity-100 group-hover:opacity-100 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" aria-hidden="true" />
         </div>
 
         {/* Title */}
@@ -125,18 +161,24 @@ function OgLinkCard({ site, index, reducedMotion, isInView }: OgLinkCardProps) {
         <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-slate-400">
           {site.tagline}
         </p>
+        <span className="sr-only"> (opens in a new tab)</span>
       </div>
 
       {/* Hover border glow effect */}
       <div
         className={cn(
-          "pointer-events-none absolute inset-0 rounded-xl opacity-0 ring-1 ring-inset transition-opacity duration-300 group-hover:opacity-100",
+          "pointer-events-none absolute inset-0 rounded-2xl opacity-0 ring-1 ring-inset transition-opacity duration-300 group-hover:opacity-100",
           site.id === "jeffreysprompts" && "ring-amber-500/30",
           site.id === "agent-flywheel" && "ring-violet-500/30",
-          site.id === "brennerbot" && "ring-teal-500/30"
+          site.id === "brennerbot" && "ring-teal-500/30",
+          site.id === "jeffreys-skills" && "ring-indigo-500/30",
+          site.id === "mcpagentmail" && "ring-fuchsia-500/30",
+          site.id === "frankentui" && "ring-red-500/30",
+          site.id === "frankensqlite" && "ring-blue-500/30",
+          site.id === "asupersync" && "ring-emerald-500/30"
         )}
       />
-    </motion.a>
+    </a>
   );
 }
 
@@ -149,26 +191,38 @@ interface FeaturedSitesProps {
   className?: string;
 }
 
+/**
+ * Cards render settled (no entrance animation): this section sits well below
+ * the fold, and only the hero and the first section animate in.
+ */
 export default function FeaturedSites({ sites, className }: FeaturedSitesProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const isInView = useInView(containerRef, { once: true, margin: "-50px" });
-  const prefersReducedMotion = useReducedMotion();
-  const reducedMotion = prefersReducedMotion ?? false;
+  const [showAll, setShowAll] = useState(false);
+  const hiddenOnMobile = Math.max(0, sites.length - MOBILE_VISIBLE_COUNT);
 
   return (
-    <div
-      ref={containerRef}
-      className={cn("grid gap-6 sm:grid-cols-2 lg:grid-cols-3", className)}
-    >
-      {sites.map((site, index) => (
-        <OgLinkCard
-          key={site.id}
-          site={site}
-          index={index}
-          reducedMotion={reducedMotion}
-          isInView={isInView}
-        />
-      ))}
+    <div className={className}>
+      <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+        {sites.map((site, index) => (
+          <OgLinkCard
+            key={site.id}
+            site={site}
+            className={cn(!showAll && index >= MOBILE_VISIBLE_COUNT && "hidden sm:flex")}
+          />
+        ))}
+      </div>
+
+      {hiddenOnMobile > 0 && !showAll && (
+        <div className="mt-6 flex justify-center sm:hidden">
+          <button
+            type="button"
+            onClick={() => setShowAll(true)}
+            className="inline-flex min-h-11 items-center gap-2 rounded-full border border-slate-700/60 bg-slate-900/70 px-5 text-sm font-semibold text-slate-200 transition-colors hover:border-slate-500 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+          >
+            See all {sites.length} sites
+            <ChevronDown className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,10 +1,20 @@
 "use client";
 
 import { useRef, useState, useEffect } from "react";
-import { motion, useReducedMotion, useInView, AnimatePresence } from "framer-motion";
+import { motion, useReducedMotion, useInView } from "framer-motion";
 import { Cog, Zap, GitBranch, ArrowDown } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { tldrPageData } from "@/lib/content";
+import { tldrPageData, tldrToolStarsFetchedAt } from "@/lib/content";
+
+// "Sep 2026" caption for the star total, which is a committed snapshot rather
+// than a live figure. Pinned locale + UTC so server and client agree.
+const STARS_AS_OF = tldrToolStarsFetchedAt
+  ? new Date(tldrToolStarsFetchedAt).toLocaleDateString("en-US", {
+      month: "short",
+      year: "numeric",
+      timeZone: "UTC",
+    })
+  : null;
 
 // =============================================================================
 // TYPES
@@ -32,12 +42,14 @@ function parseStatValue(value: string): { numeric: number; suffix: string } {
 function AnimatedStat({
   label,
   value,
+  caption,
   index,
   reducedMotion,
   isInView,
 }: {
   label: string;
   value: string;
+  caption?: string | null;
   index: number;
   reducedMotion: boolean;
   isInView: boolean;
@@ -87,6 +99,9 @@ function AnimatedStat({
       <div className="mt-1 text-xs font-medium uppercase tracking-wider text-slate-400">
         {label}
       </div>
+      {caption && (
+        <div className="mt-0.5 text-[11px] font-medium text-slate-500">{caption}</div>
+      )}
     </motion.div>
   );
 }
@@ -208,8 +223,9 @@ export function TldrHero({ className, id }: TldrHeroProps) {
             transition={{ duration: reducedMotion ? 0 : 0.4 }}
             className="inline-flex items-center gap-2 rounded-full bg-violet-500/10 px-4 py-1.5 text-sm font-medium text-violet-300 ring-1 ring-inset ring-violet-500/20"
           >
-            <Cog className="h-4 w-4" />
-            <span>Open Source Ecosystem</span>
+            <Cog className="h-4 w-4" aria-hidden="true" />
+            {/* Data eyebrow derived from the tool list; falls back to the generic label */}
+            <span>{hero.eyebrow ?? "Open Source Ecosystem"}</span>
           </motion.div>
 
           {/* Title */}
@@ -220,7 +236,7 @@ export function TldrHero({ className, id }: TldrHeroProps) {
             className="mt-6 text-3xl font-bold tracking-tight text-white sm:text-4xl md:text-6xl"
           >
             {hero.title}
-            <span className="block bg-gradient-to-r from-violet-400 via-purple-400 to-pink-400 bg-clip-text text-transparent">
+            <span className="block bg-gradient-to-r from-violet-400 to-fuchsia-400 bg-clip-text text-transparent light:from-violet-600 light:to-fuchsia-600">
               {hero.subtitle}
             </span>
           </motion.h1>
@@ -247,6 +263,7 @@ export function TldrHero({ className, id }: TldrHeroProps) {
                 key={stat.label}
                 label={stat.label}
                 value={stat.value}
+                caption={stat.label === "GitHub Stars" && STARS_AS_OF ? `as of ${STARS_AS_OF}` : null}
                 index={i}
                 reducedMotion={reducedMotion}
                 isInView={isInView}
@@ -254,33 +271,42 @@ export function TldrHero({ className, id }: TldrHeroProps) {
             ))}
           </motion.div>
 
-          {/* Scroll indicator - hides after user scrolls */}
-          <AnimatePresence>
-            {!hasScrolled && (
-              <motion.div
-                initial={reducedMotion ? {} : { opacity: 0 }}
-                animate={isInView ? { opacity: 1 } : {}}
-                exit={reducedMotion ? {} : { opacity: 0, y: 20 }}
-                transition={{ duration: reducedMotion ? 0 : 0.5, delay: reducedMotion ? 0 : 0.6 }}
-                className="mt-16 flex justify-center"
-              >
-                <motion.div
-                  animate={reducedMotion ? {} : { y: [0, 8, 0] }}
-                  transition={{
-                    duration: 2,
-                    repeat: Infinity,
-                    ease: "easeInOut",
-                  }}
-                  className="flex flex-col items-center gap-2 text-slate-500"
-                >
-                  <span className="text-xs font-medium uppercase tracking-wider">
-                    Scroll to explore
-                  </span>
-                  <ArrowDown className="h-5 w-5" />
-                </motion.div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+          {/* Scroll indicator. It fades out once the visitor scrolls but stays
+              in the layout: unmounting it shrank the hero by ~108px about a
+              second after the visitor had scrolled away, so everything below
+              jumped (layout shift) and synergy-diagram nodes slid out from
+              under the pointer mid-click. Decorative, so hidden from AT. */}
+          <motion.div
+            initial={reducedMotion ? {} : { opacity: 0 }}
+            animate={
+              hasScrolled
+                ? { opacity: 0, y: reducedMotion ? 0 : 20 }
+                : isInView
+                  ? { opacity: 1, y: 0 }
+                  : {}
+            }
+            transition={{
+              duration: reducedMotion ? 0 : 0.5,
+              delay: reducedMotion || hasScrolled ? 0 : 0.6,
+            }}
+            className="pointer-events-none mt-16 flex justify-center"
+            aria-hidden="true"
+          >
+            <motion.div
+              animate={reducedMotion || !isInView || hasScrolled ? {} : { y: [0, 8, 0] }}
+              transition={{
+                duration: 2,
+                repeat: Infinity,
+                ease: "easeInOut",
+              }}
+              className="flex flex-col items-center gap-2 text-slate-500"
+            >
+              <span className="text-xs font-medium uppercase tracking-wider">
+                Scroll to explore
+              </span>
+              <ArrowDown className="h-5 w-5" />
+            </motion.div>
+          </motion.div>
         </div>
       </div>
     </section>

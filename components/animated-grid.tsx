@@ -2,7 +2,62 @@
 
 import { motion, useReducedMotion } from "framer-motion";
 import { cn } from "@/lib/utils";
-import { type ReactNode, Children, useState, useRef, useEffect, useCallback } from "react";
+import { type CSSProperties, type ReactNode, Children, useState, useRef, useEffect, useCallback } from "react";
+
+/**
+ * Post-hydration in-view flag for CSS-driven entrances (the `[data-reveal]`
+ * rules in app/globals.css). Renders a plain div: no motion values, no state,
+ * no re-render — the attribute is written straight to the DOM once the
+ * IntersectionObserver reports, so the server HTML and first paint are the
+ * settled markup. States: (none) → "pending" (mounted, out of view, offset
+ * applied) → "in" (entered view once; observer disconnected).
+ * `observeParent` watches the parent instead of the div itself, so SectionShell
+ * keeps its original trigger geometry (10 % of the padded <section>).
+ */
+export function RevealOnView({
+  children,
+  className,
+  style,
+  observeParent = false,
+}: {
+  children: ReactNode;
+  className?: string;
+  style?: CSSProperties;
+  observeParent?: boolean;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (typeof IntersectionObserver === "undefined") {
+      el.dataset.reveal = "in"; // no observer support (and jsdom): render settled
+      return;
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) {
+          el.dataset.reveal = "in";
+          observer.disconnect();
+        } else {
+          el.dataset.reveal = "pending";
+        }
+      },
+      // Any visible pixel counts (framer's whileInView default). A fraction
+      // threshold can never be met by a section taller than ten viewports
+      // (/projects is ~26,000px), which left it "pending" forever.
+      { threshold: 0 }
+    );
+    observer.observe(observeParent && el.parentElement ? el.parentElement : el);
+    return () => observer.disconnect();
+  }, [observeParent]);
+
+  return (
+    <div ref={ref} className={className} style={style}>
+      {children}
+    </div>
+  );
+}
 
 interface AnimatedGridProps {
   children: ReactNode;
@@ -13,6 +68,14 @@ interface AnimatedGridProps {
   initialDelay?: number;
   /** Show scroll progress dots on mobile for horizontal-scroll containers */
   scrollIndicator?: boolean;
+  /** Accessible name for the keyboard-focusable scroll container (scrollIndicator only) */
+  ariaLabel?: string;
+  /**
+   * Stagger the children in when the grid scrolls into view. Reserve this for
+   * the first section of a page; later sections should render settled
+   * (`animateIn={false}`) so every section does not enter the same way.
+   */
+  animateIn?: boolean;
 }
 
 // Stagger container for scroll-triggered animations
@@ -59,9 +122,12 @@ export default function AnimatedGrid({
   staggerDelay = 0.1,
   initialDelay = 0.05,
   scrollIndicator = false,
+  ariaLabel = "Scrollable cards",
+  animateIn = true,
 }: AnimatedGridProps) {
   const prefersReducedMotion = useReducedMotion();
-  const variants = prefersReducedMotion ? reducedMotionVariants : itemVariants;
+  const shouldAnimate = animateIn && !prefersReducedMotion;
+  const variants = shouldAnimate ? itemVariants : reducedMotionVariants;
   const scrollRef = useRef<HTMLDivElement>(null);
   const [scrollProgress, setScrollProgress] = useState(0);
   const [atEnd, setAtEnd] = useState(false);
@@ -85,7 +151,6 @@ export default function AnimatedGrid({
     const el = scrollRef.current;
     if (!scrollIndicator || !el) return;
     el.addEventListener("scroll", handleScroll, { passive: true });
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- Initial scroll position sync on mount
     handleScroll();
     return () => el.removeEventListener("scroll", handleScroll);
   }, [scrollIndicator, handleScroll]);
@@ -102,10 +167,18 @@ export default function AnimatedGrid({
         ref={scrollRef}
         variants={containerVariants}
         custom={{ staggerDelay, initialDelay }}
-        initial="hidden"
+        initial={shouldAnimate ? "hidden" : false}
         whileInView="visible"
         viewport={{ once: true, margin: "-50px" }}
-        className={cn(className)}
+        className={cn(
+          className,
+          scrollIndicator &&
+            "rounded-xl focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-sky-500"
+        )}
+        // Horizontal-scroll containers must be keyboard reachable to scroll
+        {...(scrollIndicator
+          ? { tabIndex: 0, role: "group", "aria-label": ariaLabel }
+          : {})}
       >
         {Children.map(children, (child, index) => (
           <motion.div key={index} variants={variants}>
@@ -118,7 +191,7 @@ export default function AnimatedGrid({
       {scrollIndicator && (
         <div
           className={cn(
-            "pointer-events-none absolute right-0 top-0 bottom-0 w-12 bg-gradient-to-l from-[#020617] to-transparent md:hidden transition-opacity duration-300",
+            "pointer-events-none absolute right-0 top-0 bottom-0 w-12 bg-gradient-to-l from-slate-950 to-transparent md:hidden transition-opacity duration-300",
             atEnd ? "opacity-0" : "opacity-100"
           )}
           aria-hidden="true"
@@ -132,7 +205,7 @@ export default function AnimatedGrid({
             <div
               key={i}
               className={cn(
-                "h-1.5 rounded-full transition-all duration-200",
+                "h-1.5 rounded-full transition-[width,background-color] duration-200",
                 i === activeDot
                   ? "w-4 bg-sky-400"
                   : "w-1.5 bg-slate-700"

@@ -101,7 +101,7 @@ function SynergyPill({
   if (!linkedTool) return null;
 
   return (
-    <div className="group/synergy relative flex min-h-[44px] items-center gap-2 rounded-lg bg-white/5 px-3 py-2.5 ring-1 ring-inset ring-white/5 transition-all hover:bg-white/10 hover:ring-white/15 sm:px-3 sm:py-2">
+    <div className="group/synergy relative flex min-h-[44px] items-center gap-2 rounded-lg bg-white/5 px-3 py-2.5 ring-1 ring-inset ring-white/5 transition-[background-color,box-shadow] hover:bg-white/10 hover:ring-white/15 sm:px-3 sm:py-2">
       <div
         className={cn(
           "flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-gradient-to-br sm:h-6 sm:w-6",
@@ -205,12 +205,13 @@ export const TldrToolCard = memo(function TldrToolCard({
           }
         }}
         className={cn(
-          "relative h-full flex flex-col overflow-hidden rounded-xl sm:rounded-2xl border border-white/10 bg-slate-900/50 backdrop-blur-sm",
-          "transition-all duration-300",
-          "hover:border-white/20 hover:bg-slate-900/70",
+          // card-raised owns radius, tint, border and shadow. The inline
+          // perspective/tilt transform below wins over the tier's hover lift,
+          // so this card lifts by tilting toward the cursor instead.
+          "card-raised relative h-full flex flex-col overflow-hidden",
           isFocused && "ring-2 ring-violet-500/60 border-violet-500/40",
           isSelectedForCompare && "ring-2 ring-violet-400/70 border-violet-400/40",
-          "motion-safe:hover:scale-[1.01] motion-safe:hover:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.4),0_0_40px_-14px_rgba(var(--accent-rgb),0.35)]",
+          "motion-safe:hover:shadow-[0_20px_50px_-12px_rgba(0,0,0,0.4),0_0_40px_-14px_rgba(var(--accent-rgb),0.35)]",
           "active:scale-[0.98] active:border-white/25"
         )}
         style={{
@@ -251,7 +252,7 @@ export const TldrToolCard = memo(function TldrToolCard({
           >
             <div
               className={cn(
-                "absolute right-3 top-3 flex h-6 w-6 items-center justify-center rounded-full border-2 transition-all sm:right-4 sm:top-4",
+                "absolute right-3 top-3 flex h-6 w-6 items-center justify-center rounded-full border-2 transition-[border-color,background-color,color] sm:right-4 sm:top-4",
                 isSelectedForCompare
                   ? "border-violet-400 bg-violet-500 text-white"
                   : "border-slate-500 bg-slate-900/80"
@@ -313,7 +314,7 @@ export const TldrToolCard = memo(function TldrToolCard({
               <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                 {tool.stars && (
                   <motion.span
-                    className="relative inline-flex items-center gap-1 overflow-hidden rounded-full bg-gradient-to-r from-amber-500/20 via-yellow-500/15 to-amber-500/20 px-2 py-1 text-xs font-bold text-amber-100 shadow-lg shadow-amber-500/10 ring-1 ring-inset ring-amber-400/30 transition-all duration-300 hover:ring-amber-400/50 hover:shadow-amber-500/20 sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-xs"
+                    className="relative inline-flex items-center gap-1 overflow-hidden rounded-full bg-gradient-to-r from-amber-500/20 via-yellow-500/15 to-amber-500/20 px-2 py-1 text-xs font-bold text-amber-100 light:text-amber-800 shadow-lg shadow-amber-500/10 ring-1 ring-inset ring-amber-400/30 light:ring-amber-500/50 transition-all duration-300 hover:ring-amber-400/50 hover:shadow-amber-500/20 sm:gap-1.5 sm:px-3 sm:py-1.5 sm:text-xs"
                     aria-label={`${formatStarCountFull(tool.stars)} GitHub stars`}
                     title={`${formatStarCountFull(tool.stars)} stars`}
                     initial={reducedMotion ? {} : { scale: 1, opacity: 0 }}
@@ -335,7 +336,7 @@ export const TldrToolCard = memo(function TldrToolCard({
                     lightTap();
                   }}
                   className="group/github flex h-10 w-10 items-center justify-center rounded-lg bg-white/5 text-slate-400 transition-all hover:bg-white/10 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500/50 sm:h-11 sm:w-11"
-                  aria-label={`View ${tool.name} on GitHub`}
+                  aria-label={`View ${tool.name} on GitHub (opens in a new tab)`}
                 >
                   <ExternalLink className="h-4 w-4 transition-transform group-hover/github:translate-x-0.5" />
                 </Link>
@@ -371,9 +372,9 @@ export const TldrToolCard = memo(function TldrToolCard({
             <div className="space-y-4 p-4 sm:space-y-5 sm:p-5">
               {/* Why it's useful */}
               <div>
-                <h3 className="mb-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 sm:mb-2 sm:text-xs">
+                <h4 className="mb-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 sm:mb-2 sm:text-xs">
                   Why It&apos;s Useful
-                </h3>
+                </h4>
                 <p className="text-xs leading-relaxed text-slate-300 sm:text-sm">
                   {tool.whyItsUseful}
                 </p>
@@ -381,9 +382,9 @@ export const TldrToolCard = memo(function TldrToolCard({
 
               {/* Key features */}
               <div>
-                <h3 className="mb-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 sm:mb-2 sm:text-xs">
+                <h4 className="mb-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 sm:mb-2 sm:text-xs">
                   Key Features
-                </h3>
+                </h4>
                 <ul className="space-y-1 sm:space-y-1.5">
                   {tool.keyFeatures.map((feature) => (
                     <li
@@ -399,9 +400,9 @@ export const TldrToolCard = memo(function TldrToolCard({
 
               {/* Tech stack */}
               <div>
-                <h3 className="mb-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 sm:mb-2 sm:text-xs">
+                <h4 className="mb-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 sm:mb-2 sm:text-xs">
                   Tech Stack
-                </h3>
+                </h4>
                 <div className="flex flex-wrap gap-1.5 sm:gap-2">
                   {tool.techStack.map((tech) => (
                     <span
@@ -417,9 +418,9 @@ export const TldrToolCard = memo(function TldrToolCard({
               {/* Synergies */}
               {tool.synergies.length > 0 && (
                 <div>
-                  <h3 className="mb-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 sm:mb-2 sm:text-xs">
+                  <h4 className="mb-1.5 text-xs font-bold uppercase tracking-wider text-slate-500 sm:mb-2 sm:text-xs">
                     Synergies
-                  </h3>
+                  </h4>
                   <div className="grid gap-1.5 sm:gap-2 sm:grid-cols-2">
                     {tool.synergies.map((synergy) => (
                       <SynergyPill

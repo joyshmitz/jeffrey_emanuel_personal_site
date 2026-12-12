@@ -58,6 +58,7 @@ next-env.d.ts
 jeffreyemanuel-site/
 .stargazer-cache.json
 test-results/
+test-screenshots/
 
 # bv (beads viewer) local config and caches
 .bv/
@@ -79,3 +80,21 @@ reports/
 
 # Debug scripts (local only)
 lcp-debug.mjs
+
+# One-shot Playwright debug scripts at repo root (screenshot capture, DOM inspection, tour recorders)
+/screenshot*.mjs
+/screenshot*.py
+/inspect*.mjs
+/inspect*.py
+
+# Claude Code per-project state (scheduled task locks, session metadata)
+.claude/
+
+# Stray numeric files (agent shell output accidentally captured)
+/1
+
+# Audit/QA artifact dumps (overflow-audit, vision-qa screenshot runs default here).
+# 800MB+ of PNGs accumulate; never belongs in the repo.
+/tmp/
+# br doctor per-run artifacts
+.doctor/

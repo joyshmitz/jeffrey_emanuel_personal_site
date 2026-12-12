@@ -63,21 +63,27 @@ export default function BottomSheet({
   // Lock body scroll when open
   useBodyScrollLock(isOpen);
 
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
+
   // Close on escape key
   useEffect(() => {
     if (!closeOnEscape || !isOpen) return;
     const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") onCloseRef.current();
     };
     window.addEventListener("keydown", handleEscape);
     return () => window.removeEventListener("keydown", handleEscape);
-  }, [isOpen, closeOnEscape, onClose]);
+  }, [isOpen, closeOnEscape]);
 
-  // Focus trap: cycle Tab within the sheet
+  // Focus trap: cycle Tab within the sheet; restore focus on close
   useEffect(() => {
     if (!isOpen || !sheetRef.current) return;
 
     const sheet = sheetRef.current;
+    const previouslyFocused = document.activeElement as HTMLElement | null;
 
     // Focus the first focusable element on open
     const focusFirst = () => {
@@ -117,6 +123,7 @@ export default function BottomSheet({
     return () => {
       cancelAnimationFrame(raf);
       sheet.removeEventListener("keydown", handleTab);
+      previouslyFocused?.focus();
     };
   }, [isOpen]);
 
@@ -147,7 +154,7 @@ export default function BottomSheet({
         animate={{ opacity: 1 }}
         exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0 }}
         transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.2 }}
-        className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm md:hidden"
+        className="fixed inset-0 z-[96] bg-slate-950/80 backdrop-blur-sm"
         data-testid="bottom-sheet-backdrop"
         onClick={handleBackdropClick}
         onTouchStart={mediumTap}
@@ -179,7 +186,7 @@ export default function BottomSheet({
           }
         }}
         onAnimationComplete={() => onOpenComplete?.()}
-        className="fixed inset-x-0 bottom-0 z-50 overflow-hidden rounded-t-3xl border-t border-slate-700/80 bg-slate-950 shadow-2xl md:hidden flex flex-col"
+        className="fixed inset-x-0 bottom-0 z-[97] mx-auto flex w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl border-t border-slate-700/80 bg-slate-950 shadow-2xl"
         style={{ maxHeight: sheetMaxHeight }}
         role="dialog"
         aria-modal="true"
@@ -221,7 +228,7 @@ export default function BottomSheet({
             type="button"
             onClick={onClose}
             onTouchStart={mediumTap}
-            className="absolute top-4 right-4 z-10 rounded-lg p-2 text-slate-400 transition hover:bg-slate-800 hover:text-slate-200"
+            className="absolute top-4 right-4 z-10 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg p-2 text-slate-400 transition hover:bg-slate-800 hover:text-slate-200"
             aria-label="Close"
           >
             <X className="h-5 w-5" />

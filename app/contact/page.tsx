@@ -1,9 +1,12 @@
 "use client";
 
-import SectionShell from "@/components/section-shell";
-import { siteConfig } from "@/lib/content";
+import SectionShell, { Eyebrow } from "@/components/section-shell";
+// Only siteConfig is needed: import from the small site-config module, not
+// lib/content, so /contact doesn't ship the full content chunk (see lib/site-config.ts).
+import { siteConfig } from "@/lib/site-config";
 import { Mail, MessageCircle, Github, Linkedin } from "lucide-react";
 import NewsletterSignup from "@/components/newsletter-signup";
+import CopyButton from "@/components/copy-button";
 
 export default function ContactPage() {
   return (
@@ -16,7 +19,7 @@ export default function ContactPage() {
         kicker="For consulting, collaborations, or media, email is best. I read everything, though my response time depends on what I'm building that week."
         headingLevel={1}
       >
-        <div className="grid gap-8 md:grid-cols-[2fr,1fr]">
+        <div className="grid gap-8 md:grid-cols-[2fr_1fr]">
           <div className="space-y-8">
             <div className="prose text-sm text-slate-300">
               <p>
@@ -34,47 +37,43 @@ export default function ContactPage() {
             {/* Primary contact card with gradient border */}
             <div className="relative rounded-2xl p-px bg-gradient-to-br from-sky-500/30 via-violet-500/20 to-sky-500/30">
               <div className="rounded-2xl bg-slate-950/90 p-6 backdrop-blur">
-                <p className="text-xs font-semibold uppercase tracking-widest text-slate-400">
-                  Primary contact
-                </p>
-                <a
-                  href={`mailto:${siteConfig.email}`}
-                  className="mt-3 inline-flex items-center gap-3 text-lg font-bold text-transparent bg-clip-text bg-gradient-to-r from-sky-400 to-violet-400 hover:from-sky-300 hover:to-violet-300 transition-all md:text-xl"
-                >
-                  <Mail className="h-5 w-5 text-sky-400 shrink-0" />
-                  <span>{siteConfig.email}</span>
-                </a>
+                <Eyebrow className="block">Primary contact</Eyebrow>
+                <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <a
+                    href={`mailto:${siteConfig.email}`}
+                    className="inline-flex min-h-11 items-center gap-3 text-lg font-bold text-sky-300 underline decoration-sky-500/40 underline-offset-4 transition-colors hover:text-sky-200 hover:decoration-sky-300/60 md:text-xl"
+                  >
+                    <Mail className="h-5 w-5 shrink-0 text-sky-400" aria-hidden="true" />
+                    <span className="break-all">{siteConfig.email}</span>
+                  </a>
+                  <span className="inline-flex items-center gap-2 text-xs text-slate-400">
+                    <CopyButton text={siteConfig.email} />
+                    Copy address
+                  </span>
+                </div>
                 <p className="mt-3 text-xs text-slate-400">
                   Please avoid sending sensitive or confidential information in
                   the first email.
                 </p>
-                {/* Mobile: prominent tappable button */}
-                <a
-                  href={`mailto:${siteConfig.email}`}
-                  className="mt-4 flex w-full items-center justify-center gap-2 rounded-full bg-sky-500/10 py-3 text-sm font-bold text-sky-300 ring-1 ring-sky-500/30 transition-all active:scale-95 active:ring-sky-500/50 hover:bg-sky-500/20 md:hidden"
-                >
-                  <Mail className="h-4 w-4" />
-                  Send an email
-                </a>
               </div>
             </div>
 
-            {/* Newsletter Section */}
-            <div className="rounded-2xl border border-slate-800/80 bg-slate-950/50 p-1">
-              <NewsletterSignup
-                compact
-                heading="Or just follow along"
-                description="Get notified about new essays and tools."
-                className="w-full"
-              />
-            </div>
+            {/* Newsletter Section (hidden until a real list exists — see siteConfig.features) */}
+            {siteConfig.features.newsletter && (
+              <div className="rounded-2xl border border-slate-800/80 bg-slate-950/50 p-1">
+                <NewsletterSignup
+                  compact
+                  heading="Or just follow along"
+                  description="Get notified about new essays and tools."
+                  className="w-full"
+                />
+              </div>
+            )}
           </div>
 
           <div className="space-y-4 text-sm text-slate-300">
             <div className="rounded-2xl border border-slate-800/80 bg-slate-950/80 p-4">
-              <p className="text-xs font-semibold uppercase tracking-widest text-slate-400">
-                Social
-              </p>
+              <Eyebrow className="block">Social</Eyebrow>
               {/* Mobile: horizontal icon row; Desktop: vertical list */}
               <div className="mt-3 flex gap-3 md:hidden">
                 {[
@@ -87,7 +86,7 @@ export default function ContactPage() {
                     href={s.href}
                     target="_blank"
                     rel="noreferrer noopener"
-                    className="flex h-11 w-11 items-center justify-center rounded-full border border-white/5 bg-white/5 text-sky-300 transition-all active:ring-2 active:ring-sky-500/30 hover:bg-white/10"
+                    className="flex h-11 w-11 items-center justify-center rounded-full border border-white/5 bg-white/5 text-sky-300 transition-colors active:ring-2 active:ring-sky-500/30 hover:bg-white/10"
                     aria-label={s.label}
                   >
                     <s.icon className="h-4 w-4" />

@@ -2,8 +2,9 @@
 
 import { Github, Twitter, Mail, Linkedin, ArrowUp } from "lucide-react";
 import Link from "next/link";
-import { siteConfig, navItems } from "@/lib/content";
-import { useState, useEffect } from "react";
+// Root-layout chrome: import from the small site-config module, not lib/content,
+// so every route doesn't ship the full content chunk (see lib/site-config.ts).
+import { siteConfig, navItems } from "@/lib/site-config";
 import Magnetic from "@/components/magnetic";
 
 const socialLinks = [
@@ -14,17 +15,9 @@ const socialLinks = [
 ];
 
 export default function SiteFooter() {
-  const [year, setYear] = useState<number | null>(null);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- Hydration-safe: server renders null, client sets real year
-    setYear(new Date().getFullYear());
-  }, []);
-
   return (
     <footer
-      className="relative mt-16 md:mt-24 lg:mt-32"
-      role="contentinfo"
+      className="relative mt-6 md:mt-16 lg:mt-24"
       aria-label="Site footer"
     >
       {/* Gradient divider */}
@@ -44,7 +37,7 @@ export default function SiteFooter() {
             <p className="text-sm leading-relaxed text-slate-500">
               Building durable infrastructure for the agentic future.
               <br />
-              &copy; {year || 2026} Jeffrey Emanuel. All rights reserved.
+              &copy; 2026 Jeffrey Emanuel. All rights reserved.
             </p>
           </div>
 
@@ -54,7 +47,7 @@ export default function SiteFooter() {
               <Link
                 key={item.href}
                 href={item.href}
-                className="text-sm text-slate-500 transition-colors hover:text-slate-200"
+                className="inline-flex min-h-11 items-center text-sm text-slate-500 transition-colors hover:text-slate-200"
               >
                 {item.label}
               </Link>
@@ -68,10 +61,11 @@ export default function SiteFooter() {
                 <Magnetic key={social.label} strength={0.2}>
                   <a
                     href={social.href}
-                    target="_blank"
-                    rel="noreferrer noopener"
-                    className="group relative flex h-10 w-10 items-center justify-center rounded-full border border-white/5 bg-white/5 text-slate-400 transition-all hover:border-white/10 hover:bg-white/10 hover:text-white hover:scale-110"
-                    aria-label={social.label}
+                    // mailto: opens the mail client; a blank tab would be empty
+                    target={social.href.startsWith("mailto:") ? undefined : "_blank"}
+                    rel={social.href.startsWith("mailto:") ? undefined : "noreferrer noopener"}
+                    className="group relative flex h-11 w-11 items-center justify-center rounded-full border border-white/5 bg-white/5 text-slate-400 transition-[border-color,background-color,color,transform] hover:border-white/10 hover:bg-white/10 hover:text-white hover:scale-110"
+                    aria-label={social.href.startsWith("mailto:") ? social.label : `${social.label} (opens in a new tab)`}
                   >
                     <social.icon className="h-4 w-4 transition-transform group-hover:rotate-12" aria-hidden="true" />
                   </a>
@@ -81,7 +75,7 @@ export default function SiteFooter() {
             <button
               type="button"
               onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
-              className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-slate-500 transition-colors hover:text-slate-300"
+              className="inline-flex min-h-11 items-center gap-2 text-xs font-bold uppercase tracking-widest text-slate-500 transition-colors hover:text-slate-300"
               aria-label="Back to top"
             >
               Back to top
@@ -108,7 +102,7 @@ export default function SiteFooter() {
               <Link
                 key={item.href}
                 href={item.href}
-                className="text-sm text-slate-500 transition-colors hover:text-slate-200"
+                className="inline-flex min-h-11 items-center text-sm text-slate-500 transition-colors hover:text-slate-200"
               >
                 {item.label}
               </Link>
@@ -122,15 +116,15 @@ export default function SiteFooter() {
                 <a
                   key={social.label}
                   href={social.href}
-                  target="_blank"
-                  rel="noreferrer noopener"
+                  target={social.href.startsWith("mailto:") ? undefined : "_blank"}
+                  rel={social.href.startsWith("mailto:") ? undefined : "noreferrer noopener"}
                   className="group flex flex-col items-center gap-1.5"
-                  aria-label={social.label}
+                  aria-label={social.href.startsWith("mailto:") ? social.label : `${social.label} (opens in a new tab)`}
                 >
                   <span className="flex h-11 w-11 items-center justify-center rounded-full border border-white/5 bg-white/5 text-slate-400 transition-all active:ring-2 active:ring-sky-500/30 group-hover:border-white/10 group-hover:bg-white/10 group-hover:text-white">
                     <social.icon className="h-5 w-5" aria-hidden="true" />
                   </span>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 sm:hidden">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500 sm:hidden">
                     {social.label}
                   </span>
                 </a>
@@ -139,8 +133,8 @@ export default function SiteFooter() {
           </div>
 
           {/* Copyright */}
-          <p className="text-xs text-slate-600">
-            &copy; {year || 2026} Jeffrey Emanuel. All rights reserved.
+          <p className="text-xs text-slate-400">
+            &copy; 2026 Jeffrey Emanuel. All rights reserved.
           </p>
         </div>
       </div>

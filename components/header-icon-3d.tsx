@@ -1,9 +1,11 @@
 "use client";
 
-import { Canvas, useFrame } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, useState, Suspense, Component, type ReactNode } from "react";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, Suspense, Component, type ReactNode } from "react";
 import * as THREE from "three";
 import { Sparkles } from "lucide-react";
+import ShaderWarmup from "@/components/shader-warmup";
+import { supportsWebGL } from "@/lib/utils";
 
 // ---------------------------------------------------------------------------
 // Error Boundary for 3D content
@@ -690,11 +692,14 @@ function MicroHarmonics() {
     };
   }, [geom, mat]);
 
+  const frameCounter = useRef(0);
+
   useFrame(({ clock }) => {
     if (!ref.current || !originalPositions.current) return;
     ref.current.rotation.y = clock.getElapsedTime() * 0.3;
 
-    const pos = geom.attributes.position as THREE.BufferAttribute;
+    const activeGeom = ref.current.geometry;
+    const pos = activeGeom.attributes.position as THREE.BufferAttribute;
     const orig = originalPositions.current;
     const t = clock.getElapsedTime();
 
@@ -707,8 +712,13 @@ function MicroHarmonics() {
       const harmonic = 1 + 0.15 * Math.sin(2 * theta) * Math.cos(3 * phi + t * 2);
       pos.setXYZ(i, x * harmonic, y * harmonic, z * harmonic);
     }
-    pos.needsUpdate = true; // eslint-disable-line react-hooks/immutability
-    geom.computeVertexNormals();
+    pos.needsUpdate = true;
+    // Recomputing normals dominates this loop's cost; at a 40px render size a
+    // few frames of normal lag is invisible, so refresh them at ~12fps.
+    frameCounter.current = (frameCounter.current + 1) % 5;
+    if (frameCounter.current === 0) {
+      activeGeom.computeVertexNormals();
+    }
   });
 
   return <mesh ref={ref} geometry={geom} material={mat} />;
@@ -753,9 +763,25 @@ function HourlyAnimation() {
 // ---------------------------------------------------------------------------
 // Main 3D Icon Component
 // ---------------------------------------------------------------------------
+// The icon is a fixed 40px brand mark that never leaves the viewport, so it
+// was the one loop on the site that ran at 60fps on every desktop page for
+// the whole session. Every micro-animation samples the clock rather than
+// counting frames, so ticking at 30fps halves the work with no visible change.
+const ICON_FPS = 30;
+
+function FrameTicker() {
+  const invalidate = useThree((state) => state.invalidate);
+  useEffect(() => {
+    const id = window.setInterval(() => invalidate(), 1000 / ICON_FPS);
+    return () => window.clearInterval(id);
+  }, [invalidate]);
+  return null;
+}
+
 function Scene() {
   return (
     <>
+      <FrameTicker />
       <ambientLight intensity={0.6} />
       <pointLight position={[2, 2, 2]} intensity={0.8} color="#ffffff" />
       <HourlyAnimation />
@@ -773,14 +799,57 @@ function StaticFallback() {
   );
 }
 
+// `(pointer: coarse)` as an external store: SSR snapshot is `false`, the
+// client reads matchMedia synchronously and re-renders only on real changes.
+const COARSE_POINTER_QUERY = "(pointer: coarse)";
+function subscribeCoarsePointer(onChange: () => void) {
+  const mq = window.matchMedia(COARSE_POINTER_QUERY);
+  mq.addEventListener?.("change", onChange);
+  return () => mq.removeEventListener?.("change", onChange);
+}
+function getCoarsePointerSnapshot() {
+  return window.matchMedia(COARSE_POINTER_QUERY).matches;
+}
+
 export default function HeaderIcon3D() {
   const [mounted, setMounted] = useState(false);
   const [hasError, setHasError] = useState(false);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
+  const [pageVisible, setPageVisible] = useState(true);
+  // A 60fps WebGL loop in a fixed header on every page is a battery cost
+  // phones never asked for; touch devices get the static icon instead.
+  const coarsePointer = useSyncExternalStore(
+    subscribeCoarsePointer,
+    getCoarsePointerSnapshot,
+    () => false
+  );
+  const isMountedRef = useRef(false);
+  // The render loop waits until ShaderWarmup has compiled the icon's shaders.
+  const [shadersReady, setShadersReady] = useState(false);
+  const markShadersReady = useCallback(() => setShadersReady(true), []);
+
+  // Stop the render loop entirely while the tab is hidden
+  useEffect(() => {
+    const sync = () => setPageVisible(!document.hidden);
+    document.addEventListener("visibilitychange", sync);
+    return () => document.removeEventListener("visibilitychange", sync);
+  }, []);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Hydration detection for client-only 3D rendering
     setMounted(true);
+    // Without WebGL, mounting the Canvas throws an uncatchable async error —
+    // fall back to the static icon instead.
+    if (!supportsWebGL()) {
+      setHasError(true);
+    }
     // Check reduced motion preference
     const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
     setPrefersReducedMotion(mq.matches);
@@ -793,8 +862,14 @@ export default function HeaderIcon3D() {
     return () => mq.removeListener(handler);
   }, []);
 
+  const handleCanvasError = () => {
+    if (isMountedRef.current) {
+      setHasError(true);
+    }
+  };
+
   // Show static fallback if not mounted, error, or reduced motion preferred
-  if (!mounted || hasError || prefersReducedMotion) {
+  if (!mounted || hasError || prefersReducedMotion || coarsePointer) {
     return <StaticFallback />;
   }
 
@@ -808,6 +883,7 @@ export default function HeaderIcon3D() {
         <Suspense fallback={<StaticFallback />}>
           <Canvas
             camera={{ position: [0, 0, 2], fov: 45 }}
+            frameloop={pageVisible && shadersReady ? "demand" : "never"}
             dpr={1}
             gl={{
               antialias: false,
@@ -818,9 +894,10 @@ export default function HeaderIcon3D() {
             onCreated={({ gl }) => {
               gl.setClearColor(0x000000, 0);
             }}
-            onError={() => setHasError(true)}
+            onError={handleCanvasError}
           >
             <Scene />
+            <ShaderWarmup onReady={markShadersReady} />
           </Canvas>
         </Suspense>
       </ThreeErrorBoundary>

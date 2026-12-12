@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import SiteHeader from "../site-header";
+import { ThemeProvider } from "../theme-provider";
 
 // Mock next/navigation
 vi.mock("next/navigation", () => ({
@@ -10,7 +11,11 @@ vi.mock("next/navigation", () => ({
 describe("SiteHeader", () => {
   it("closes mobile menu when search is clicked", async () => {
     const onOpenCommandPalette = vi.fn();
-    render(<SiteHeader onOpenCommandPalette={onOpenCommandPalette} />);
+    render(
+      <ThemeProvider>
+        <SiteHeader onOpenCommandPalette={onOpenCommandPalette} />
+      </ThemeProvider>
+    );
 
     // 1. Open mobile menu
     const menuToggle = screen.getByLabelText(/Open navigation menu/i);
@@ -23,7 +28,7 @@ describe("SiteHeader", () => {
     // Note: There are two search buttons (desktop and mobile). 
     // The mobile one is in the div with md:hidden.
     // We can select by aria-label "Search" which the mobile button has.
-    // The desktop button has "Search site (Cmd+K)".
+    // The desktop button has no aria-label: its name comes from its content.
     const mobileSearchBtn = screen.getByLabelText("Search");
     fireEvent.click(mobileSearchBtn);
 

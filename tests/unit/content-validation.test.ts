@@ -11,6 +11,7 @@ import { describe, test, expect, beforeAll, afterAll } from "vitest";
 import {
   projects,
   heroStats,
+  heroContent,
   navItems,
   endorsements,
   liveDemos,
@@ -21,7 +22,10 @@ import {
   writingHighlights,
   tldrFlywheelTools,
   siteConfig,
+  featuredSites,
 } from "@/lib/content";
+import { GET as getSearchIndex } from "@/app/api/search/route";
+import { isAllowedOgHost } from "@/app/api/og-image/route";
 import { testLog } from "@/tests/utils/tldr-test-helpers";
 
 // =============================================================================
@@ -416,6 +420,52 @@ describe("Hero Stats Validation", () => {
 });
 
 // =============================================================================
+// HERO CONTENT VALIDATION
+// =============================================================================
+
+describe("Hero Content Validation", () => {
+  test("hero content has required fields", () => {
+    testLog.testStart("Hero content required fields");
+
+    expect(heroContent.title).toBeDefined();
+    expect(heroContent.title.length).toBeGreaterThan(0);
+    expect(heroContent.intro).toBeDefined();
+    expect(heroContent.intro.length).toBeGreaterThan(0);
+    expect(Array.isArray(heroContent.tools)).toBe(true);
+    expect(heroContent.tools.length).toBeGreaterThanOrEqual(4);
+
+    expect(heroContent.highlight.metric).toBeDefined();
+    expect(heroContent.highlight.label).toBeDefined();
+    expect(heroContent.highlight.context).toBeDefined();
+    expect(heroContent.highlight.subtext).toBeDefined();
+
+    expect(heroContent.primaryCta.href.startsWith("/")).toBe(true);
+    expect(heroContent.secondaryCta.href.startsWith("/")).toBe(true);
+
+    testLog.testEnd("Hero content required fields", 10);
+  });
+
+  test("all hero tools map to existing TLDR flywheel tools", () => {
+    testLog.testStart("Hero tools TLDR mapping");
+
+    heroContent.tools.forEach((tool) => {
+      const lowerName = tool.name.toLowerCase();
+      const match = tldrFlywheelTools.find(
+        (t) =>
+          t.name === tool.name ||
+          t.id === lowerName ||
+          ("tagline" in tool && tool.tagline !== undefined && t.name === tool.tagline)
+      );
+
+      expect(match).toBeDefined();
+      expect(match?.id).toBeDefined();
+    });
+
+    testLog.testEnd("Hero tools TLDR mapping", heroContent.tools.length);
+  });
+});
+
+// =============================================================================
 // NAV ITEMS VALIDATION
 // =============================================================================
 
@@ -534,6 +584,55 @@ describe("Live Demos Validation", () => {
     expect(uniqueIds.size).toBe(ids.length);
 
     testLog.testEnd("Duplicate demo ID check", 1);
+  });
+});
+
+// =============================================================================
+// FEATURED SITES VALIDATION
+// =============================================================================
+
+describe("Featured Sites Validation", () => {
+  test("all featured sites have required fields", () => {
+    testLog.testStart("Featured sites validation");
+
+    featuredSites.forEach((site) => {
+      expect(site.id).toBeDefined();
+      expect(site.id.length).toBeGreaterThan(0);
+      expect(site.title).toBeDefined();
+      expect(site.title.length).toBeGreaterThan(0);
+      expect(site.tagline).toBeDefined();
+      expect(site.tagline.length).toBeGreaterThan(0);
+      expect(site.url).toBeDefined();
+      expect(isValidUrl(site.url)).toBe(true);
+      expect(site.ogImage).toBeDefined();
+      expect(isValidUrl(site.ogImage)).toBe(true);
+      expect(site.gradient).toBeDefined();
+      expect(site.icon).toBeDefined();
+    });
+
+    testLog.testEnd("Featured sites validation", featuredSites.length * 7);
+  });
+
+  test("no duplicate featured site IDs", () => {
+    testLog.testStart("Duplicate featured site ID check");
+
+    const ids = featuredSites.map((s) => s.id);
+    const uniqueIds = new Set(ids);
+
+    expect(uniqueIds.size).toBe(ids.length);
+
+    testLog.testEnd("Duplicate featured site ID check", 1);
+  });
+
+  test("no duplicate featured site URLs", () => {
+    testLog.testStart("Duplicate featured site URL check");
+
+    const urls = featuredSites.map((s) => s.url);
+    const uniqueUrls = new Set(urls);
+
+    expect(uniqueUrls.size).toBe(urls.length);
+
+    testLog.testEnd("Duplicate featured site URL check", 1);
   });
 });
 
@@ -696,5 +795,95 @@ describe("Cross-Reference Validation", () => {
     expect(duplicateRatio).toBeLessThan(0.3); // Less than 30% duplicates
 
     testLog.testEnd("Endorsement author uniqueness", 1);
+  });
+
+  test("all flywheel tools with projectSlug correspond to an existing project slug", () => {
+    testLog.testStart("Flywheel tool projectSlug validity");
+
+    const projectSlugs = new Set(projects.filter((p) => p.slug).map((p) => p.slug));
+
+    flywheelTools.forEach((tool) => {
+      if (tool.projectSlug) {
+        expect(projectSlugs.has(tool.projectSlug)).toBe(true);
+      }
+    });
+
+    testLog.testEnd("Flywheel tool projectSlug validity", 1);
+  });
+
+  test("all project detail relatedProjects reference existing project slugs", () => {
+    testLog.testStart("Project relatedProjects validity");
+
+    const projectSlugs = new Set(projects.filter((p) => p.slug).map((p) => p.slug));
+
+    projects.forEach((project) => {
+      if (project.details?.relatedProjects) {
+        project.details.relatedProjects.forEach((relSlug) => {
+          expect(projectSlugs.has(relSlug)).toBe(true);
+        });
+      }
+    });
+
+    testLog.testEnd("Project relatedProjects validity", 1);
+  });
+});
+
+// =============================================================================
+// SEARCH API ROUTE VALIDATION
+// =============================================================================
+
+describe("Search API Route Validation", () => {
+  test("GET returns a valid search index including posts and interactive writing", async () => {
+    testLog.testStart("Search API index validation");
+
+    const response = await getSearchIndex();
+    expect(response.status).toBe(200);
+
+    const data = await response.json();
+    expect(Array.isArray(data)).toBe(true);
+    expect(data.length).toBeGreaterThanOrEqual(25);
+
+    // Verify each item has title, slug, excerpt, category, tags, and content
+    data.forEach((item: { title: string; slug: string; excerpt: string; category: string; tags: string[]; content: string }) => {
+      expect(typeof item.title).toBe("string");
+      expect(item.title.length).toBeGreaterThan(0);
+      expect(typeof item.slug).toBe("string");
+      expect(item.slug.length).toBeGreaterThan(0);
+      expect(typeof item.content).toBe("string");
+      expect(Array.isArray(item.tags)).toBe(true);
+    });
+
+    // Verify interactive writing articles are included
+    const slugs = new Set(data.map((item: { slug: string }) => item.slug));
+    expect(slugs.has("wills-and-estate-planning")).toBe(true);
+    expect(slugs.has("slack-mattermost-migration")).toBe(true);
+    expect(slugs.has("overprompting")).toBe(true);
+    expect(slugs.has("raptorq")).toBe(true);
+
+    testLog.testEnd("Search API index validation", data.length);
+  });
+});
+
+// =============================================================================
+// OG IMAGE PROXY ALLOWLIST
+// =============================================================================
+
+describe("OG Image Proxy Allowlist", () => {
+  test("every featuredSites ogImage hostname is accepted by /api/og-image", () => {
+    testLog.testStart("OG image proxy allowlist");
+
+    let checked = 0;
+    featuredSites.forEach((site) => {
+      if (!site.ogImage) return;
+      const { hostname } = new URL(site.ogImage);
+      expect(isAllowedOgHost(hostname), `${site.id}: ${hostname} should be allowed by /api/og-image`).toBe(true);
+      checked++;
+    });
+    expect(checked).toBeGreaterThan(0);
+
+    // Unrelated hosts must still be rejected.
+    expect(isAllowedOgHost("example.com")).toBe(false);
+
+    testLog.testEnd("OG image proxy allowlist", checked);
   });
 });

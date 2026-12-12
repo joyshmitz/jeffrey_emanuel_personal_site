@@ -1,18 +1,21 @@
 "use client";
 
-import { HapticExternalLink } from "@/components/haptic-link";
-import { ArrowRight } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import { useRef, useState, useEffect, useCallback } from "react";
-import { motion, useMotionValue, useSpring, useTransform } from "framer-motion";
+import { motion, useMotionValue, useSpring, useTransform, type MotionStyle } from "framer-motion";
 import { cn } from "@/lib/utils";
-import { NOISE_SVG_DATA_URI } from "@/lib/constants";
+import { useHapticFeedback } from "@/hooks/use-haptic-feedback";
 import Magnetic from "@/components/magnetic";
+
+// A touch that travels further than this before lifting is a scroll, not a tap.
+const TAP_MOVE_THRESHOLD_PX = 8;
 
 export default function ThreadCard({ 
   thread 
 }: { 
   thread: { href: string; title: string; blurb: string } 
 }) {
+  const { lightTap } = useHapticFeedback();
   const cardRef = useRef<HTMLDivElement>(null);
   const rectRef = useRef<DOMRect | null>(null);
   const [isTouchDevice, setIsTouchDevice] = useState(false);
@@ -44,44 +47,63 @@ export default function ThreadCard({
     rectRef.current = null;
   };
 
-  const spotlightBackground = useTransform(
-    [mouseX, mouseY],
-    ([x, y]) => `radial-gradient(600px circle at ${x}px ${y}px, rgba(56, 189, 248, 0.06), transparent 40%)`
-  );
+  // Haptics fire on a completed tap (pointerup with < 8px travel), never on
+  // touchstart, so a scroll that begins on the card does not buzz.
+  const tapStartRef = useRef<{ x: number; y: number } | null>(null);
+  const handlePointerDown = useCallback((e: React.PointerEvent<HTMLAnchorElement>) => {
+    tapStartRef.current = e.pointerType === "touch" ? { x: e.clientX, y: e.clientY } : null;
+  }, []);
+  const handlePointerUp = useCallback((e: React.PointerEvent<HTMLAnchorElement>) => {
+    const start = tapStartRef.current;
+    tapStartRef.current = null;
+    if (!start) return;
+    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) < TAP_MOVE_THRESHOLD_PX) lightTap();
+  }, [lightTap]);
+  const handlePointerCancel = useCallback(() => {
+    tapStartRef.current = null;
+  }, []);
+
+  // Static gradient string; only the two custom properties move on mousemove.
+  // (useTransform rather than useMotionTemplate: the tagged template makes the
+  // React Compiler bail on this component, which silently drops lint coverage.)
+  const mouseXPx = useTransform(mouseX, (v) => `${v}px`);
+  const mouseYPx = useTransform(mouseY, (v) => `${v}px`);
+  const spotlightBackground =
+    "radial-gradient(600px circle at var(--mx) var(--my), rgba(56, 189, 248, 0.06), transparent 40%)";
 
   return (
-    <HapticExternalLink
+    <a
       href={thread.href}
       target="_blank"
       rel="noreferrer noopener"
       className="snap-center shrink-0 w-[85vw] sm:w-[60vw] md:w-auto h-full block"
+      onPointerDown={handlePointerDown}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerCancel}
     >
       <motion.article
         ref={cardRef}
         onMouseMove={handleMouseMove}
         onMouseEnter={handleMouseEnter}
         onMouseLeave={handleMouseLeave}
-        whileHover={isTouchDevice ? {} : { y: -4 }}
         className={cn(
-          "group relative flex h-full flex-col overflow-hidden rounded-3xl border border-white/5 bg-slate-900/40 p-8 backdrop-blur-sm",
-          "transition-colors duration-500 ease-out",
-          "hover:bg-slate-900/60 hover:border-sky-500/30",
-          "will-change-transform"
+          // card-flat owns radius, tint, border, shadow and the hover lift
+          "card-flat group relative flex h-full flex-col overflow-hidden p-8",
+          // Skip rendering work while offscreen; hint = median height (350px @1280, 395px @390)
+          "cv-auto [--cv-height:370px]",
+          "pointer-fine:backdrop-blur-sm",
+          "hover:border-sky-500/30"
         )}
       >
-        {/* Noise Overlay */}
-        <div 
-          className="pointer-events-none absolute inset-0 opacity-[0.03] mix-blend-overlay transition-opacity duration-500 group-hover:opacity-[0.05]"
-          style={{ backgroundImage: `url("${NOISE_SVG_DATA_URI}")` }}
-        />
-
         {/* Dynamic Spotlight Effect */}
         <motion.div
           className="pointer-events-none absolute -inset-px transition-opacity duration-500"
           style={{
             opacity: spotlightOpacity,
             background: spotlightBackground,
-          }}
+            "--mx": mouseXPx,
+            "--my": mouseYPx,
+          } as MotionStyle}
           aria-hidden="true"
         />
 
@@ -102,13 +124,14 @@ export default function ThreadCard({
             <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sky-400 transition-colors group-hover:text-sky-300">
               <span className="relative">
                 Open thread
-                <span className="absolute -bottom-1 left-0 h-px w-0 bg-current transition-all duration-300 group-hover:w-full" />
+                <span className="absolute -bottom-1 left-0 h-px w-full origin-left scale-x-0 bg-current transition-transform duration-300 group-hover:scale-x-100" />
               </span>
-              <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+              <span className="sr-only"> (opens in a new tab)</span>
+              <ArrowUpRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" aria-hidden="true" />
             </div>
           </Magnetic>
         </div>
       </motion.article>
-    </HapticExternalLink>
+    </a>
   );
 }

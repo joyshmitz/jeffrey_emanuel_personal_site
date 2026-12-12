@@ -45,6 +45,21 @@ function getSummaryExcerpt(data: Record<string, unknown>): string {
   return "";
 }
 
+/**
+ * Normalize a frontmatter date to an ISO string. A missing or unparseable date
+ * yields "" (unknown) so consumers omit it, rather than a fake 1970 timestamp
+ * that would be published in feeds, sitemaps and JSON-LD.
+ */
+function normalizePostDate(value: unknown, slug: string): string {
+  if (value === undefined || value === null || value === "") return "";
+  const parsed = new Date(value as string | number | Date);
+  if (Number.isNaN(parsed.getTime())) {
+    console.warn(`[content] ${slug}: invalid frontmatter date ${JSON.stringify(value)}; treating as unknown`);
+    return "";
+  }
+  return parsed.toISOString();
+}
+
 export type Post = {
   slug: string;
   title: string;
@@ -58,8 +73,27 @@ export type Post = {
   source?: string;
   featured?: boolean;
   gradient?: string;
+  draft?: boolean;
   [key: string]: unknown;
 };
+
+export type PostMeta = Omit<Post, "content">;
+
+function isDraftPostValue(value: unknown): boolean {
+  if (value === true) {
+    return true;
+  }
+
+  if (typeof value === "string") {
+    return value.trim().toLowerCase() === "true";
+  }
+
+  return false;
+}
+
+export function isDraftPost(post: { draft?: unknown } | null | undefined): boolean {
+  return isDraftPostValue(post?.draft);
+}
 
 export function getPostSlugs() {
   if (!postsDirectory || !fs.existsSync(postsDirectory)) {
@@ -96,12 +130,7 @@ export const getPostBySlug = cache((slug: string) => {
   const fileContents = fs.readFileSync(fullPath, "utf8");
   const { data, content } = matter(fileContents);
 
-  const parsedDate = data.date ? new Date(data.date) : null;
-  // Use a fixed fallback date for deterministic builds/rendering if date is invalid
-  const safeDate =
-    parsedDate && !Number.isNaN(parsedDate.getTime())
-      ? parsedDate.toISOString()
-      : "1970-01-01T00:00:00.000Z";
+  const safeDate = normalizePostDate(data.date, realSlug);
 
   const items: Post = {
     ...data,
@@ -109,6 +138,7 @@ export const getPostBySlug = cache((slug: string) => {
     title: data.title || realSlug.replace(/-/g, " "),
     date: safeDate,
     excerpt: getSummaryExcerpt(data),
+    draft: isDraftPostValue(data.draft),
     content: content,
   };
 
@@ -132,6 +162,10 @@ export function getAllPosts() {
   return posts.sort((a, b) => String(b.date).localeCompare(String(a.date)));
 }
 
+export function getPublishedPosts() {
+  return getAllPosts().filter((post) => !isDraftPost(post));
+}
+
 /**
  * Get all posts with metadata only (no content body).
  * Optimized for listing pages to reduce memory usage and payload size.
@@ -140,7 +174,7 @@ export function getAllPostsMeta() {
   if (!postsDirectory) return [];
   
   const slugs = getPostSlugs();
-  const posts: Omit<Post, "content">[] = [];
+  const posts: PostMeta[] = [];
 
   for (const slug of slugs) {
     try {
@@ -149,11 +183,7 @@ export function getAllPostsMeta() {
       const fileContents = fs.readFileSync(fullPath, "utf8");
       const { data } = matter(fileContents);
       
-      const parsedDate = data.date ? new Date(data.date) : null;
-      const safeDate =
-        parsedDate && !Number.isNaN(parsedDate.getTime())
-          ? parsedDate.toISOString()
-          : "1970-01-01T00:00:00.000Z";
+      const safeDate = normalizePostDate(data.date, realSlug);
 
       posts.push({
         ...data,
@@ -161,11 +191,16 @@ export function getAllPostsMeta() {
         title: data.title || realSlug.replace(/-/g, " "),
         date: safeDate,
         excerpt: getSummaryExcerpt(data),
-      } as Omit<Post, "content">);
+        draft: isDraftPostValue(data.draft),
+      } as PostMeta);
     } catch (err) {
       console.warn(`[content] Skipping ${slug} meta: ${(err as Error).message}`);
     }
   }
 
   return posts.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+}
+
+export function getPublishedPostsMeta() {
+  return getAllPostsMeta().filter((post) => !isDraftPost(post));
 }

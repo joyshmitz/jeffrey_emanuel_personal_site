@@ -17,14 +17,6 @@ import type { TldrFlywheelTool } from "@/lib/content";
 const DIAGRAM_POINTER_QUERY = "(hover: hover) and (pointer: fine)";
 const DIAGRAM_HIGHLIGHT_ATTR = "data-diagram-highlighted";
 
-function getHasFinePointer() {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
-    return false;
-  }
-
-  return window.matchMedia(DIAGRAM_POINTER_QUERY).matches;
-}
-
 // =============================================================================
 // TYPES
 // =============================================================================
@@ -49,8 +41,8 @@ function getCurvedPath(from: NodePosition, to: NodePosition) {
   const midX = (from.x + to.x) / 2;
   const midY = (from.y + to.y) / 2;
   const pullFactor = 0.3;
-  const controlX = midX + (VB_CENTER - midX) * pullFactor;
-  const controlY = midY + (VB_CENTER - midY) * pullFactor;
+  const controlX = (midX + (VB_CENTER - midX) * pullFactor).toFixed(2);
+  const controlY = (midY + (VB_CENTER - midY) * pullFactor).toFixed(2);
   return `M ${from.x} ${from.y} Q ${controlX} ${controlY} ${to.x} ${to.y}`;
 }
 
@@ -69,7 +61,9 @@ export function TldrSynergyDiagram({
   const cardHighlightRefs = useRef<HTMLElement[]>([]);
   const lastTouchActivationRef = useRef(0);
   const [hoveredNode, setHoveredNode] = useState<string | null>(null);
-  const [hasFinePointer, setHasFinePointer] = useState(getHasFinePointer);
+  // Starts false and syncs in an effect: reading matchMedia during the first
+  // client render diverges from the SSR markup and triggers hydration errors.
+  const [hasFinePointer, setHasFinePointer] = useState(false);
   const prefersReducedMotion = useReducedMotion();
   const reducedMotion = prefersReducedMotion ?? false;
   const scopeId = useId();
@@ -201,9 +195,11 @@ export function TldrSynergyDiagram({
     const positions: Record<string, NodePosition> = {};
     coreTools.forEach((tool, index) => {
       const angle = (index / coreTools.length) * 2 * Math.PI - Math.PI / 2;
+      // Rounded: raw trig floats can serialize differently server vs client,
+      // causing hydration mismatches in SSR'd SVG attributes.
       positions[tool.id] = {
-        x: VB_CENTER + VB_RADIUS * Math.cos(angle),
-        y: VB_CENTER + VB_RADIUS * Math.sin(angle),
+        x: Number((VB_CENTER + VB_RADIUS * Math.cos(angle)).toFixed(2)),
+        y: Number((VB_CENTER + VB_RADIUS * Math.sin(angle)).toFixed(2)),
       };
     });
     return positions;
@@ -302,32 +298,53 @@ export function TldrSynergyDiagram({
       return;
     }
 
-    const previousScroll = window.scrollY;
-    const targetScroll = Math.max(
-      0,
-      element.getBoundingClientRect().top +
-        window.scrollY -
-        Math.round(window.innerHeight * 0.35)
-    );
+    const computeTarget = () =>
+      Math.max(
+        0,
+        element.getBoundingClientRect().top +
+          window.scrollY -
+          Math.round(window.innerHeight * 0.35)
+      );
 
     window.scrollTo({
-      top: targetScroll,
+      top: computeTarget(),
       behavior: shouldAnimateDiagram ? "smooth" : "auto",
     });
 
+    // Re-check the landing position only once the scroll has actually ended
+    // (layout can shift while a smooth scroll is in flight). A fixed 100ms
+    // check used to fire mid-scroll and hard-cut the animation every click.
     if (scrollFixTimeoutRef.current) {
       window.clearTimeout(scrollFixTimeoutRef.current);
+      scrollFixTimeoutRef.current = null;
     }
-    scrollFixTimeoutRef.current = window.setTimeout(() => {
-      if (Math.abs(window.scrollY - targetScroll) > 2) {
-        window.scrollTo({ top: targetScroll, behavior: "auto" });
-      } else if (window.scrollY === previousScroll) {
-        window.scrollTo({
-          top: Math.max(0, targetScroll),
-          behavior: "auto",
-        });
+    const settle = () => {
+      scrollFixTimeoutRef.current = null;
+      const finalTarget = computeTarget();
+      if (Math.abs(window.scrollY - finalTarget) > 2) {
+        window.scrollTo({ top: finalTarget, behavior: "auto" });
       }
-    }, 100);
+    };
+    // Feature-detect without letting TS narrow `window` to `never` in the else branch
+    const supportsScrollEnd = "onscrollend" in (window as object);
+    if (!shouldAnimateDiagram) {
+      settle();
+    } else if (supportsScrollEnd) {
+      let fallback = 0;
+      const onScrollEnd = () => {
+        window.clearTimeout(fallback);
+        settle();
+      };
+      window.addEventListener("scrollend", onScrollEnd, { once: true });
+      // scrollend never fires if the page was already at the target
+      fallback = window.setTimeout(() => {
+        window.removeEventListener("scrollend", onScrollEnd);
+        settle();
+      }, 1200);
+      scrollFixTimeoutRef.current = fallback;
+    } else {
+      scrollFixTimeoutRef.current = window.setTimeout(settle, 600);
+    }
 
     const targetCard = element.querySelector("[data-testid=\"tool-card\"]") ?? element;
     applyNodeHighlight(targetCard as Element);
@@ -626,30 +643,25 @@ export function TldrSynergyDiagram({
 
             <div className="h-4 w-px bg-violet-500/30" />
 
-            {/* Stars */}
+            {/* Stars (sum of the core tools' counts from lib/data/tldr-tool-stars.json) */}
             <div className="flex items-center gap-1.5">
               <span className="text-sm font-semibold text-white">
                 {totalStars >= 1000 ? `${(totalStars / 1000).toFixed(1).replace(/\.0$/, "")}K+` : `${totalStars}+`}
               </span>
               <span className="text-xs text-slate-400">GitHub stars</span>
             </div>
-
-            <div className="h-4 w-px bg-violet-500/30" />
-
-            {/* Active indicator */}
-            <div className="flex items-center gap-1">
-              <span className="h-2 w-2 rounded-full bg-emerald-400" />
-              <span className="text-xs text-emerald-400">Active</span>
-            </div>
+            {/* No "Active" dot: it was a constant, not a probed status. */}
           </div>
         </div>
 
-        {/* Legend */}
+        {/* Legend. min-h-8 reserves two lines so swapping the hint for the
+            shorter hover caption never changes the column's height: the page
+            grid centres this column, so a height change moved the diagram. */}
         <div className="mt-3 text-center">
-          <p className="text-xs text-slate-500" aria-live="polite" aria-atomic="true">
+          <p className="min-h-8 text-xs text-slate-500" aria-live="polite" aria-atomic="true">
             {hoveredNode
               ? `Showing connections for ${coreTools.find((t) => t.id === hoveredNode)?.shortName ?? "tool"}`
-              : "Hover a tool to see connections · Click to scroll to details"}
+              : "Hover or tap a tool to see its connections · select it to jump to details"}
           </p>
         </div>
       </div>

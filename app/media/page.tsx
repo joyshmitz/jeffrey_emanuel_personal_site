@@ -1,8 +1,9 @@
 "use client";
 
-import SectionShell from "@/components/section-shell";
+import SectionShell, { SectionSubhead } from "@/components/section-shell";
 import { MediaItem, mediaItems } from "@/lib/content";
-import { Newspaper, Podcast, PenLine, User, type LucideIcon } from "lucide-react";
+import { formatDate } from "@/lib/utils";
+import { ArrowUpRight, Newspaper, Podcast, PenLine, User, type LucideIcon } from "lucide-react";
 
 // Icon lookup object defined at module level
 const mediaIconMap: Record<MediaItem["kind"], LucideIcon> = {
@@ -19,7 +20,7 @@ function MediaRow({ item }: { item: MediaItem }) {
       href={item.href}
       target="_blank"
       rel="noreferrer noopener"
-      className="group flex flex-col rounded-2xl border border-slate-800/80 bg-slate-950/80 p-4 text-sm shadow-lg shadow-slate-950/80 transition hover:-translate-y-1 hover:border-sky-500/70"
+      className="card-flat group flex flex-col p-4 text-sm hover:border-sky-500/70"
     >
       <div className="flex items-center gap-3">
         <div className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900/80 text-sky-300">
@@ -28,6 +29,14 @@ function MediaRow({ item }: { item: MediaItem }) {
         <div>
           <p className="text-xs font-semibold uppercase tracking-widest text-slate-400">
             {item.outlet} • {item.kind}
+            {item.date && (
+              <>
+                {" • "}
+                <time dateTime={item.date} className="normal-case tracking-normal">
+                  {formatDate(item.date)}
+                </time>
+              </>
+            )}
           </p>
           <h3 className="mt-1 text-sm font-semibold text-slate-50 group-hover:text-sky-100">
             {item.title}
@@ -35,11 +44,25 @@ function MediaRow({ item }: { item: MediaItem }) {
         </div>
       </div>
       <p className="mt-3 text-xs text-slate-400">{item.blurb}</p>
-      <span className="mt-3 text-xs font-semibold text-sky-300 group-hover:text-sky-200">
-        Open →
+      <span className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-sky-300 group-hover:text-sky-200">
+        Open
+        <ArrowUpRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" aria-hidden="true" />
       </span>
     </a>
   );
+}
+
+/** Newest first; items without an evidenced date keep their authored order after the dated ones. */
+function sortByDateDesc(items: MediaItem[]): MediaItem[] {
+  return items
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => {
+      if (a.item.date && b.item.date) return b.item.date.localeCompare(a.item.date);
+      if (a.item.date) return -1;
+      if (b.item.date) return 1;
+      return a.index - b.index;
+    })
+    .map(({ item }) => item);
 }
 
 function MediaSection({
@@ -52,9 +75,9 @@ function MediaSection({
   if (items.length === 0) return null;
   return (
     <div className="mb-10">
-      <h2 className="mb-5 text-lg font-semibold text-slate-200">{title}</h2>
+      <SectionSubhead className="mb-5">{title}</SectionSubhead>
       <div className="grid gap-5 md:grid-cols-2">
-        {items.map((item) => (
+        {sortByDateDesc(items).map((item) => (
           <MediaRow key={item.title} item={item} />
         ))}
       </div>

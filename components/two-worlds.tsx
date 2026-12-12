@@ -19,6 +19,8 @@ import {
   BarChart3,
   Bot,
 } from "lucide-react";
+import { tldrToolStarTotals } from "@/lib/content";
+import { formatStarCount } from "@/lib/format-stars";
 
 interface TransferPoint {
   financeSkill: string;
@@ -75,7 +77,7 @@ function SkillTransferCard({ transfer, index }: { transfer: TransferPoint; index
     >
       <div className="absolute -inset-px rounded-2xl bg-gradient-to-br from-amber-500/20 via-transparent to-violet-500/20 opacity-0 blur-sm transition-opacity duration-500 group-hover:opacity-100" />
 
-      <div className="relative grid grid-cols-[1fr,auto,1fr] items-center gap-2 rounded-2xl border border-white/[0.06] bg-slate-900/40 p-4 backdrop-blur-md transition-all duration-500 hover:border-white/[0.1] hover:bg-slate-900/60 sm:gap-4 sm:p-6">
+      <div className="relative grid grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-2xl border border-white/[0.06] bg-slate-900/40 p-4 backdrop-blur-md transition-all duration-500 hover:border-white/[0.1] hover:bg-slate-900/60 sm:gap-4 sm:p-6">
         {/* Finance Side */}
         <div className="flex flex-col items-center gap-2 text-center sm:flex-row sm:items-start sm:gap-4 sm:text-left">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-500/20 bg-gradient-to-br from-amber-500/10 to-amber-600/5 text-amber-400 shadow-lg shadow-amber-500/5 sm:h-12 sm:w-12">
@@ -157,12 +159,14 @@ export default function TwoWorlds() {
           className="absolute left-1/2 top-1/2 h-[600px] w-[600px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-gradient-to-br from-amber-500/10 via-white/5 to-violet-500/10 blur-[100px]"
         />
 
-        {/* Subtle grid pattern */}
+        {/* Subtle grid pattern. Lines are drawn in the ink token (white on dark,
+            near-black on light) so the grid stays a faint texture on both
+            canvases instead of a white-on-white no-op in light mode. */}
         <div
           className="absolute inset-0 opacity-[0.02]"
           style={{
-            backgroundImage: `linear-gradient(rgba(255,255,255,0.1) 1px, transparent 1px),
-              linear-gradient(90deg, rgba(255,255,255,0.1) 1px, transparent 1px)`,
+            backgroundImage: `linear-gradient(color-mix(in srgb, var(--site-ink) 10%, transparent) 1px, transparent 1px),
+              linear-gradient(90deg, color-mix(in srgb, var(--site-ink) 10%, transparent) 1px, transparent 1px)`,
             backgroundSize: "60px 60px",
           }}
         />
@@ -193,11 +197,13 @@ export default function TwoWorlds() {
             className="text-balance-pro text-3xl font-bold tracking-tight text-white sm:text-4xl lg:text-5xl"
           >
             From{" "}
-            <span className="bg-gradient-to-r from-amber-400 to-amber-500 bg-clip-text text-transparent">
+            {/* Solid accents: a 400→500 same-hue gradient is perceptually flat,
+                so it cost the clip-text fallback risk for no visible shift. */}
+            <span className="text-amber-400 light:text-amber-700">
               Wall Street
             </span>{" "}
             to{" "}
-            <span className="bg-gradient-to-r from-violet-400 to-violet-500 bg-clip-text text-transparent">
+            <span className="text-violet-400 light:text-violet-700">
               AI Infrastructure
             </span>
           </motion.h2>
@@ -295,7 +301,8 @@ export default function TwoWorlds() {
               <ul className="space-y-4">
                 {[
                   { icon: <Workflow className="h-4 w-4" />, text: "Multi-agent orchestration systems" },
-                  { icon: <GitBranch className="h-4 w-4" />, text: "6K+ GitHub stars across tools" },
+                  // Derived from lib/data/tldr-tool-stars.json so it can't drift from /tldr
+                  { icon: <GitBranch className="h-4 w-4" />, text: `${formatStarCount(tldrToolStarTotals.all)}+ GitHub stars across the flywheel tools` },
                   { icon: <Brain className="h-4 w-4" />, text: "Context management & memory" },
                   { icon: <Zap className="h-4 w-4" />, text: "Flywheel effect in AI tooling" },
                 ].map((item, index) => (

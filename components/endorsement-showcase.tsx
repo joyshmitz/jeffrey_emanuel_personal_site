@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useMemo, useCallback, useRef } from "react";
-import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
 import { ChevronLeft, ChevronRight, Filter } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -60,7 +60,6 @@ export function EndorsementShowcase({
   heading = "What People Are Saying",
   subheading,
 }: EndorsementShowcaseProps) {
-  const prefersReducedMotion = useReducedMotion();
   const [activeTag, setActiveTag] = useState<string | null>(null);
   const [carouselIndex, setCarouselIndex] = useState(0);
   const carouselRef = useRef<HTMLDivElement>(null);
@@ -133,6 +132,8 @@ export function EndorsementShowcase({
     setCarouselIndex((i) => (i >= itemCount - 1 ? 0 : i + 1));
   }, [itemCount]);
 
+  // Attached to the nav rows: arrow keys work while a prev/next/dot button
+  // has focus, without adding a focusable region that only exists to catch keys.
   const handleCarouselKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLDivElement>) => {
       if (itemCount <= 1) return;
@@ -149,17 +150,26 @@ export function EndorsementShowcase({
 
   // Touch/swipe support
   const touchStartX = useRef<number | null>(null);
+  const touchStartY = useRef<number | null>(null);
 
   const handleTouchStart = useCallback((e: React.TouchEvent) => {
     touchStartX.current = e.touches[0].clientX;
+    touchStartY.current = e.touches[0].clientY;
   }, []);
 
   const handleTouchEnd = useCallback(
     (e: React.TouchEvent) => {
-      if (touchStartX.current === null) return;
+      if (touchStartX.current === null || touchStartY.current === null) return;
 
       const touchEndX = e.changedTouches[0].clientX;
+      const touchEndY = e.changedTouches[0].clientY;
       const diff = touchStartX.current - touchEndX;
+      const dy = touchStartY.current - touchEndY;
+      touchStartX.current = null;
+      touchStartY.current = null;
+
+      // Mostly-vertical gestures are scrolls, not swipes
+      if (Math.abs(dy) > Math.abs(diff)) return;
 
       // Require minimum swipe distance
       if (Math.abs(diff) > 50) {
@@ -169,8 +179,6 @@ export function EndorsementShowcase({
           goToPrev();
         }
       }
-
-      touchStartX.current = null;
     },
     [goToNext, goToPrev]
   );
@@ -181,17 +189,17 @@ export function EndorsementShowcase({
     visible: {
       opacity: 1,
       transition: {
-        staggerChildren: prefersReducedMotion ? 0 : 0.1,
+        staggerChildren: 0.1,
       },
     },
   };
 
   const itemVariants = {
-    hidden: { opacity: 0, y: prefersReducedMotion ? 0 : 20 },
+    hidden: { opacity: 0, y: 20 },
     visible: {
       opacity: 1,
       y: 0,
-      transition: { duration: prefersReducedMotion ? 0 : 0.4 },
+      transition: { duration: 0.4 },
     },
   };
 
@@ -206,7 +214,7 @@ export function EndorsementShowcase({
           type="button"
           onClick={() => setActiveTag(null)}
           className={cn(
-            "rounded-full px-3 py-1 text-xs font-medium transition-colors",
+            "inline-flex min-h-10 items-center rounded-full px-3 text-xs font-medium transition-colors",
             activeTag === null
               ? "bg-sky-500/20 text-sky-300"
               : "bg-slate-800 text-slate-400 hover:bg-slate-700 hover:text-slate-300"
@@ -221,7 +229,7 @@ export function EndorsementShowcase({
             key={tag}
             onClick={() => setActiveTag(activeTag === tag ? null : tag)}
             className={cn(
-              "rounded-full px-3 py-1 text-xs font-medium capitalize transition-colors",
+              "inline-flex min-h-10 items-center rounded-full px-3 text-xs font-medium capitalize transition-colors",
               activeTag === tag
                 ? "bg-sky-500/20 text-sky-300"
                 : "bg-slate-800 text-slate-400 hover:bg-slate-700 hover:text-slate-300"
@@ -240,13 +248,13 @@ export function EndorsementShowcase({
     if (otherItems.length <= 1) return null;
 
     return (
-      <div className="mt-4 flex items-center justify-center gap-4">
+      <div className="mt-4 flex items-center justify-center gap-4" onKeyDown={handleCarouselKeyDown}>
         <button
           type="button"
           onClick={goToPrev}
           disabled={!canGoPrev}
           className={cn(
-            "flex h-10 w-10 items-center justify-center rounded-full border border-slate-700 bg-slate-800/50 transition-all",
+            "flex h-11 w-11 items-center justify-center rounded-full border border-slate-700 bg-slate-800/50 transition-all",
             canGoPrev
               ? "text-slate-300 hover:border-slate-600 hover:bg-slate-700"
               : "cursor-not-allowed text-slate-600"
@@ -257,22 +265,25 @@ export function EndorsementShowcase({
         </button>
 
         {/* Dots indicator */}
-        <div className="flex gap-2" role="tablist" aria-label="Endorsement navigation">
+        <div className="flex" aria-label="Endorsement navigation">
           {otherItems.map((_, idx) => (
             <button
               type="button"
               key={idx}
               onClick={() => setCarouselIndex(idx)}
-              className={cn(
-                "h-2 w-2 rounded-full transition-all",
-                idx === safeCarouselIndex
-                  ? "w-6 bg-sky-400"
-                  : "bg-slate-600 hover:bg-slate-500"
-              )}
-              role="tab"
-              aria-selected={idx === safeCarouselIndex}
+              className="group/dot flex h-11 min-w-11 items-center justify-center px-1.5"
+              aria-current={idx === safeCarouselIndex ? "true" : undefined}
               aria-label={`Go to endorsement ${idx + 1}`}
-            />
+            >
+              <span
+                className={cn(
+                  "h-2 rounded-full transition-all",
+                  idx === safeCarouselIndex
+                    ? "w-6 bg-sky-400"
+                    : "w-2 bg-slate-600 group-hover/dot:bg-slate-500"
+                )}
+              />
+            </button>
           ))}
         </div>
 
@@ -281,7 +292,7 @@ export function EndorsementShowcase({
           onClick={goToNext}
           disabled={!canGoNext}
           className={cn(
-            "flex h-10 w-10 items-center justify-center rounded-full border border-slate-700 bg-slate-800/50 transition-all",
+            "flex h-11 w-11 items-center justify-center rounded-full border border-slate-700 bg-slate-800/50 transition-all",
             canGoNext
               ? "text-slate-300 hover:border-slate-600 hover:bg-slate-700"
               : "cursor-not-allowed text-slate-600"
@@ -312,10 +323,16 @@ export function EndorsementShowcase({
     );
   }
 
+  // When embedded under a SectionShell (no heading of its own) this is a
+  // plain div; a nested <section aria-label> would add a second landmark
+  // for the same block.
+  const Container = heading ? "section" : "div";
+  const containerLabel = heading ? "Endorsements" : undefined;
+
   // Grid layout - show all in responsive grid
   if (layout === "grid") {
     return (
-      <section className={cn("", className)} aria-label="Endorsements">
+      <Container className={cn("", className)} aria-label={containerLabel}>
         {(heading || subheading) && (
           <div className="mb-8 text-center">
             {heading && (
@@ -338,12 +355,12 @@ export function EndorsementShowcase({
           viewport={{ once: true, margin: "-100px" }}
           className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
         >
-          <AnimatePresence mode="popLayout">
+          <AnimatePresence mode="popLayout" initial={false}>
             {filteredEndorsements.map((endorsement) => (
               <motion.div
                 key={endorsement.id}
                 variants={itemVariants}
-                layout={!prefersReducedMotion}
+                layout="position"
                 exit={{ opacity: 0, scale: 0.95 }}
               >
                 <EndorsementCard
@@ -355,7 +372,7 @@ export function EndorsementShowcase({
             ))}
           </AnimatePresence>
         </motion.div>
-      </section>
+      </Container>
     );
   }
 
@@ -364,7 +381,7 @@ export function EndorsementShowcase({
     const currentItem = filteredEndorsements[safeCarouselIndex];
 
     return (
-      <section className={cn("", className)} aria-label="Endorsements carousel">
+      <Container className={cn("", className)} aria-label={heading ? "Endorsements carousel" : undefined}>
         {(heading || subheading) && (
           <div className="mb-8 text-center">
             {heading && (
@@ -385,19 +402,15 @@ export function EndorsementShowcase({
           className="relative overflow-hidden"
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
-          onKeyDown={handleCarouselKeyDown}
-          tabIndex={0}
-          role="region"
-          aria-label="Endorsements carousel"
         >
-          <AnimatePresence mode="wait">
+          <AnimatePresence mode="wait" initial={false}>
             {currentItem && (
               <motion.div
                 key={currentItem.id}
-                initial={{ opacity: 0, x: prefersReducedMotion ? 0 : 50 }}
+                initial={{ opacity: 0, x: 50 }}
                 animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: prefersReducedMotion ? 0 : -50 }}
-                transition={{ duration: prefersReducedMotion ? 0 : 0.3 }}
+                exit={{ opacity: 0, x: -50 }}
+                transition={{ duration: 0.3 }}
                 className="mx-auto max-w-2xl"
               >
                 <EndorsementCard
@@ -411,52 +424,55 @@ export function EndorsementShowcase({
         </div>
 
         {filteredEndorsements.length > 1 && (
-          <div className="mt-4 flex items-center justify-center gap-4">
+          <div className="mt-4 flex items-center justify-center gap-4" onKeyDown={handleCarouselKeyDown}>
             <button
               type="button"
               onClick={goToPrev}
-              className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-700 bg-slate-800/50 text-slate-300 transition-all hover:border-slate-600 hover:bg-slate-700"
+              className="flex h-11 w-11 items-center justify-center rounded-full border border-slate-700 bg-slate-800/50 text-slate-300 transition-all hover:border-slate-600 hover:bg-slate-700"
               aria-label="Previous endorsement"
             >
               <ChevronLeft className="h-5 w-5" />
             </button>
 
-            <div className="flex gap-2" role="tablist">
+            <div className="flex" aria-label="Endorsement navigation">
               {filteredEndorsements.map((_, idx) => (
                 <button
                   type="button"
                   key={idx}
                   onClick={() => setCarouselIndex(idx)}
-                  className={cn(
-                    "h-2 w-2 rounded-full transition-all",
-                    idx === safeCarouselIndex
-                      ? "w-6 bg-sky-400"
-                      : "bg-slate-600 hover:bg-slate-500"
-                  )}
-                  role="tab"
-                  aria-selected={idx === safeCarouselIndex}
+                  className="group/dot flex h-11 min-w-11 items-center justify-center px-1.5"
+                  aria-current={idx === safeCarouselIndex ? "true" : undefined}
                   aria-label={`Go to endorsement ${idx + 1}`}
-                />
+                >
+                  <span
+                    className={cn(
+                      "h-2 rounded-full transition-all",
+                      idx === safeCarouselIndex
+                        ? "w-6 bg-sky-400"
+                        : "w-2 bg-slate-600 group-hover/dot:bg-slate-500"
+                    )}
+                  />
+                </button>
               ))}
             </div>
 
             <button
               type="button"
               onClick={goToNext}
-              className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-700 bg-slate-800/50 text-slate-300 transition-all hover:border-slate-600 hover:bg-slate-700"
+              className="flex h-11 w-11 items-center justify-center rounded-full border border-slate-700 bg-slate-800/50 text-slate-300 transition-all hover:border-slate-600 hover:bg-slate-700"
               aria-label="Next endorsement"
             >
               <ChevronRight className="h-5 w-5" />
             </button>
           </div>
         )}
-      </section>
+      </Container>
     );
   }
 
   // Featured layout (default) - prominent featured item with carousel of others below
   return (
-    <section className={cn("", className)} aria-label="Endorsements">
+    <Container className={cn("", className)} aria-label={containerLabel}>
       {(heading || subheading) && (
         <div className="mb-8 text-center">
           {heading && (
@@ -474,63 +490,56 @@ export function EndorsementShowcase({
 
       {/* Featured endorsement */}
       {featuredItem && (
-        <motion.div
-          initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 30 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true }}
-          transition={{ duration: prefersReducedMotion ? 0 : 0.5 }}
-          className="mb-8"
-        >
+        <div className="mb-8">
           <EndorsementCard
             {...toCardProps(featuredItem)}
             variant="featured"
             highlight
           />
-        </motion.div>
+        </div>
       )}
 
       {/* Other endorsements in carousel */}
       {otherItems.length > 0 && (
         <div
           ref={carouselRef}
-          className="relative"
+          className="relative touch-pan-y"
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
-          onKeyDown={handleCarouselKeyDown}
-          tabIndex={0}
-          role="region"
-          aria-label="More endorsements"
         >
           <div className="mb-4 flex items-center justify-between">
             <h3 className="text-sm font-semibold uppercase tracking-wider text-slate-500">
               More Endorsements
             </h3>
-            <span className="text-xs text-slate-600">
+            <span className="text-xs text-slate-400">
               {safeCarouselIndex + 1} of {otherItems.length}
             </span>
           </div>
 
-          <AnimatePresence mode="wait">
-            {otherItems[safeCarouselIndex] && (
-              <motion.div
-                key={otherItems[safeCarouselIndex].id}
-                initial={{ opacity: 0, x: prefersReducedMotion ? 0 : 30 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: prefersReducedMotion ? 0 : -30 }}
-                transition={{ duration: prefersReducedMotion ? 0 : 0.25 }}
-              >
-                <EndorsementCard
-                  {...toCardProps(otherItems[safeCarouselIndex])}
-                  variant="standard"
-                />
-              </motion.div>
-            )}
-          </AnimatePresence>
+          {/* Polite live region wraps the quote itself so AT hears the new endorsement */}
+          <div aria-live="polite">
+            <AnimatePresence mode="wait" initial={false}>
+              {otherItems[safeCarouselIndex] && (
+                <motion.div
+                  key={otherItems[safeCarouselIndex].id}
+                  initial={{ opacity: 0, x: 30 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: -30 }}
+                  transition={{ duration: 0.25 }}
+                >
+                  <EndorsementCard
+                    {...toCardProps(otherItems[safeCarouselIndex])}
+                    variant="standard"
+                  />
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
 
           {renderCarouselNav()}
         </div>
       )}
-    </section>
+    </Container>
   );
 }
 

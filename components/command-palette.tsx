@@ -18,15 +18,24 @@ import {
   Linkedin,
   ArrowRight,
   FileText,
+  X,
+  Zap,
+  TrendingDown,
+  Sun,
+  Moon,
+  Keyboard,
 } from "lucide-react";
 import Fuse from "fuse.js";
 import { navItems, projects, writingHighlights, siteConfig } from "@/lib/content";
 import { cn } from "@/lib/utils";
 import { useBodyScrollLock } from "@/hooks/use-body-scroll-lock";
+import { useTheme } from "@/components/theme-provider";
 
 interface CommandPaletteProps {
   isOpen: boolean;
   onClose: () => void;
+  /** Opens the keyboard-shortcuts help; keeps it reachable when single-key shortcuts are off. */
+  onOpenHelp?: () => void;
 }
 
 type CommandCategory = "pages" | "projects" | "writing" | "social" | "actions" | "search_results";
@@ -63,9 +72,11 @@ const pageIcons: Record<string, React.ReactNode> = {
   "/about": <User className="h-4 w-4" />,
   "/consulting": <Briefcase className="h-4 w-4" />,
   "/projects": <FolderGit2 className="h-4 w-4" />,
+  "/tldr": <Zap className="h-4 w-4" />,
   "/writing": <PenSquare className="h-4 w-4" />,
   "/media": <Video className="h-4 w-4" />,
   "/contact": <Mail className="h-4 w-4" />,
+  "/nvidia-story": <TrendingDown className="h-4 w-4" />,
 };
 
 const categoryLabels: Record<CommandCategory, string> = {
@@ -81,8 +92,9 @@ const categoryLabels: Record<CommandCategory, string> = {
  * Command palette for quick navigation and search.
  * Supports fuzzy search across pages, projects, writing, and actions.
  */
-export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps) {
+export default function CommandPalette({ isOpen, onClose, onOpenHelp }: CommandPaletteProps) {
   const router = useRouter();
+  const { theme, toggleTheme } = useTheme();
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const paletteRef = useRef<HTMLDivElement>(null);
@@ -96,6 +108,10 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
   const [hasError, setHasError] = useState(false);
   const hasPrefetchedRef = useRef(false);
   const hasFetchedThisOpenCycleRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
 
   const openExternal = useCallback((url: string) => {
     const newWindow = window.open(url, "_blank", "noopener,noreferrer");
@@ -174,6 +190,10 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
 
     // Navigation pages
     navItems.forEach((item) => {
+      const extraKeywords =
+        item.href === "/tldr"
+          ? ["flywheel", "tools", "agentic", "agents", "ecosystem"]
+          : [];
       cmds.push({
         id: toCommandId("page", item.href),
         title: item.label,
@@ -184,9 +204,52 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
           router.push(item.href);
           onClose();
         },
-        keywords: [item.label.toLowerCase()],
+        keywords: [item.label.toLowerCase(), ...extraKeywords],
       });
     });
+
+    // Dedicated showcase page: The $600B Drop (Nvidia story)
+    cmds.push({
+      id: "page-nvidia-story",
+      title: "The $600B Drop (Nvidia Story)",
+      subtitle: "The story behind the viral Nvidia short analysis",
+      icon: pageIcons["/nvidia-story"] || <TrendingDown className="h-4 w-4" />,
+      category: "pages",
+      action: () => {
+        router.push("/nvidia-story");
+        onClose();
+      },
+      keywords: ["nvidia", "nvda", "short", "600b", "drop", "deepseek", "markets"],
+    });
+
+    // Theme Toggle Action
+    cmds.push({
+      id: "action-toggle-theme",
+      title: theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode",
+      subtitle: `Currently in ${theme} mode (Shortcut: T)`,
+      icon: theme === "dark" ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4 text-sky-400" />,
+      category: "actions",
+      action: () => {
+        toggleTheme();
+        onClose();
+      },
+      keywords: ["theme", "light", "dark", "mode", "color", "appearance", "toggle theme", "switch theme"],
+    });
+
+    if (onOpenHelp) {
+      cmds.push({
+        id: "action-keyboard-shortcuts",
+        title: "Keyboard Shortcuts",
+        subtitle: "See every shortcut, or turn single-key shortcuts off",
+        icon: <Keyboard className="h-4 w-4 text-slate-300" />,
+        category: "actions",
+        action: () => {
+          onClose();
+          onOpenHelp();
+        },
+        keywords: ["keyboard", "shortcuts", "hotkeys", "keys", "help", "accessibility"],
+      });
+    }
 
     // Projects
     projects.forEach((project) => {
@@ -212,7 +275,8 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
     });
 
     // Featured Writing (Keep these as they are high priority)
-    writingHighlights.forEach((item) => {
+    for (const item of writingHighlights) {
+      if (item.draft) continue;
       cmds.push({
         id: toCommandId("writing", item.title),
         title: item.title,
@@ -229,7 +293,7 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
         },
         keywords: [item.title.toLowerCase(), item.category.toLowerCase()],
       });
-    });
+    }
 
     // Social links
     cmds.push({
@@ -270,7 +334,7 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
     });
 
     return cmds;
-  }, [router, onClose, openExternal]);
+  }, [router, onClose, onOpenHelp, openExternal, theme, toggleTheme]);
 
   // Combined results (Static + Fuse)
   const filteredCommands = useMemo(() => {
@@ -328,10 +392,14 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
     return groups;
   }, [filteredCommands]);
 
-  // Reset selection when results change
-  useEffect(() => {
-    setSelectedIndex(0);
-  }, [query]);
+  const [wasOpen, setWasOpen] = useState(isOpen);
+  if (isOpen !== wasOpen) {
+    setWasOpen(isOpen);
+    if (isOpen) {
+      setQuery("");
+      setSelectedIndex(0);
+    }
+  }
 
   const lastActiveElement = useRef<HTMLElement | null>(null);
 
@@ -341,12 +409,10 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
       // Save currently focused element
       lastActiveElement.current = document.activeElement as HTMLElement;
 
-      setQuery("");
-      setSelectedIndex(0);
       const timeoutId = setTimeout(() => inputRef.current?.focus(), 50);
       return () => clearTimeout(timeoutId);
-    } 
-    
+    }
+
     // Restore focus when closed
     if (lastActiveElement.current) {
       lastActiveElement.current.focus();
@@ -358,7 +424,24 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
   useEffect(() => {
     if (!isOpen) return;
 
-    const handleTab = (e: KeyboardEvent) => {
+    // Owns Tab containment AND Escape dismissal for the open palette, so the
+    // name is deliberately broader than the original `handleTab`.
+    const handleWindowKeyDown = (e: KeyboardEvent) => {
+      // Escape is handled here, at the window, not only on the dialog's own
+      // onKeyDown: if focus ever sits outside the palette (the backdrop, or a
+      // browser-focusable scroll container), an element-scoped handler never
+      // sees the key and the modal becomes impossible to dismiss by keyboard.
+      // (handleKeyDown below still has its own Escape case; closing twice is a
+      // no-op, and keeping it means dismissal survives either path failing.)
+      if (e.key === "Escape") {
+        // Mid-composition Escape belongs to the IME — it cancels the candidate
+        // window. Swallowing it here would close the whole palette out from
+        // under someone typing Japanese/Chinese/Korean into the search box.
+        if (e.isComposing) return;
+        e.preventDefault();
+        onCloseRef.current();
+        return;
+      }
       if (e.key !== "Tab") return;
       const container = paletteRef.current;
       if (!container) return;
@@ -373,25 +456,37 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
       const active = document.activeElement as HTMLElement | null;
+      // Index within the tab ring, not just "is it the first/last element".
+      // Focus can legitimately sit on something the ring doesn't list — the
+      // results list is a scroll container, which Chromium makes focusable
+      // without adding a tabindex attribute, so it never matched the selector
+      // above. Wrapping only at `active === last` let Tab walk straight out of
+      // the dialog from there; -1 now wraps too.
+      const index = active ? Array.prototype.indexOf.call(focusable, active) : -1;
 
       if (e.shiftKey) {
-        if (active === first || !container.contains(active)) {
+        if (index <= 0) {
           e.preventDefault();
           last.focus();
         }
-      } else if (active === last) {
+      } else if (index === -1 || index === focusable.length - 1) {
         e.preventDefault();
         first.focus();
       }
     };
 
-    window.addEventListener("keydown", handleTab);
-    return () => window.removeEventListener("keydown", handleTab);
+    window.addEventListener("keydown", handleWindowKeyDown);
+    return () => window.removeEventListener("keydown", handleWindowKeyDown);
   }, [isOpen]);
 
   // Handle keyboard navigation
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
+      // While an IME candidate window is open, Enter confirms the candidate and
+      // the arrows move through candidates. Claiming those keys here would fire
+      // a command or move the result selection out from under someone typing
+      // Japanese/Chinese/Korean, so the composition owns them until it commits.
+      if (e.nativeEvent.isComposing) return;
       switch (e.key) {
         case "ArrowDown":
           e.preventDefault();
@@ -459,7 +554,7 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 0.95, y: -20 }}
             transition={prefersReducedMotion ? { duration: 0 } : { duration: 0.15, ease: [0.16, 1, 0.3, 1] }}
-            className="fixed inset-x-4 top-[max(4.5rem,8dvh)] z-[101] mx-auto max-w-xl sm:inset-x-auto"
+            className="fixed inset-x-0 top-[max(4.5rem,8dvh)] z-[101] mx-auto w-[calc(100%-2rem)] max-w-xl"
             role="dialog"
             aria-modal="true"
             aria-label="Command palette"
@@ -475,7 +570,10 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
                   ref={inputRef}
                   type="text"
                   value={query}
-                  onChange={(e) => setQuery(e.target.value)}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    setSelectedIndex(0);
+                  }}
                   onKeyDown={handleKeyDown}
                   placeholder="Search pages, projects, writing..."
                   className="flex-1 bg-transparent text-white placeholder-slate-500 outline-none"
@@ -490,6 +588,15 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
                 <kbd className="hidden rounded-md border border-slate-700 bg-slate-800 px-2 py-1 text-xs text-slate-300 sm:inline-block">
                   ESC
                 </kbd>
+                {/* Touch devices have no Escape key: give them a real close control */}
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="-mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-white/10 hover:text-white sm:hidden"
+                  aria-label="Close search"
+                >
+                  <X className="h-5 w-5" />
+                </button>
               </div>
 
               {/* Screen reader status announcements */}
@@ -554,9 +661,9 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
                           >
                             <span
                               className={cn(
-                                "flex h-8 w-8 items-center justify-center rounded-lg",
+                                "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg",
                                 isSelected
-                                  ? "bg-violet-500 text-white"
+                                  ? "bg-violet-500 text-white light:text-slate-950"
                                   : "bg-slate-800 text-slate-400"
                               )}
                             >
@@ -579,7 +686,7 @@ export default function CommandPalette({ isOpen, onClose }: CommandPaletteProps)
                                 className={cn(
                                   "h-4 w-4 transition-transform",
                                   isSelected
-                                    ? "translate-x-1 text-violet-400"
+                                    ? "translate-x-1 text-violet-400 light:text-violet-600"
                                     : "text-slate-500"
                                 )}
                               />

@@ -216,6 +216,9 @@ export function TldrToolGrid({ tools, className }: TldrToolGridProps) {
 
   // Search state
   const [searchQuery, setSearchQuery] = useState("");
+  const handleClearSearch = useCallback(() => {
+    setSearchQuery("");
+  }, []);
 
   // Keyboard navigation state
   const [focusedToolId, setFocusedToolId] = useState<string | null>(null);
@@ -294,9 +297,13 @@ export function TldrToolGrid({ tools, className }: TldrToolGridProps) {
   // Keyboard shortcuts: "/" to focus search, j/k vim navigation
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      const inInput = ["INPUT", "TEXTAREA"].includes(
-        (e.target as HTMLElement)?.tagName ?? ""
-      );
+      const target = e.target instanceof Element ? e.target : null;
+      const inInput = ["INPUT", "TEXTAREA"].includes(target?.tagName ?? "");
+
+      // Never hijack modifier combos (Cmd+G, Ctrl+C, ...) or keys aimed at a
+      // real control: links, buttons, selects, editors, and open dialogs.
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (target?.closest("a, button, select, [contenteditable], [role=dialog]")) return;
 
       // Focus search on "/" key (when not in an input)
       if (e.key === "/" && !inInput) {
@@ -360,6 +367,7 @@ export function TldrToolGrid({ tools, className }: TldrToolGridProps) {
 
       // g: open GitHub link for focused tool
       if (e.key === "g" && focusedToolId) {
+        e.preventDefault();
         const tool = filteredTools.find((t) => t.id === focusedToolId);
         if (tool) window.open(tool.href, "_blank", "noopener,noreferrer");
         return;
@@ -367,6 +375,7 @@ export function TldrToolGrid({ tools, className }: TldrToolGridProps) {
 
       // c: toggle compare mode
       if (e.key === "c") {
+        e.preventDefault();
         setCompareMode((prev) => {
           if (prev) {
             setCompareIds(new Set());
@@ -379,6 +388,7 @@ export function TldrToolGrid({ tools, className }: TldrToolGridProps) {
 
       // G: jump to last tool
       if (e.key === "G") {
+        e.preventDefault();
         const last = filteredTools[filteredTools.length - 1];
         if (last) {
           setFocusedToolId(last.id);
@@ -390,8 +400,13 @@ export function TldrToolGrid({ tools, className }: TldrToolGridProps) {
       }
     };
 
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    // Capture phase, so this page's keys win over the site-wide shortcuts
+    // (also on window) regardless of which listener registered first: "/" must
+    // focus this search, as its kbd hint says, not open the command palette.
+    // Keys handled here call preventDefault, and useKeyboardShortcuts skips
+    // events that are already defaultPrevented.
+    window.addEventListener("keydown", handleKeyDown, { capture: true });
+    return () => window.removeEventListener("keydown", handleKeyDown, { capture: true });
   }, [searchQuery, filteredTools, focusedToolId, reducedMotion]);
 
   const hasResults = filteredTools.length > 0;
@@ -407,7 +422,9 @@ export function TldrToolGrid({ tools, className }: TldrToolGridProps) {
   }
 
   return (
-    <div className={cn("space-y-16", className)}>
+    // data-shortcuts-off: the grid owns j/k/g/c/G roving-focus keys, so the
+    // global single-key shortcuts must not fire while a card has focus.
+    <div className={cn("space-y-16", className)} data-shortcuts-off>
       {/* Search Bar */}
       <ToolSearchBar
         query={searchQuery}
@@ -430,7 +447,7 @@ export function TldrToolGrid({ tools, className }: TldrToolGridProps) {
             }
           }}
           className={cn(
-            "inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium transition-all sm:text-sm",
+            "inline-flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium transition-all sm:text-sm",
             compareMode
               ? "bg-violet-500/20 text-violet-300 ring-1 ring-violet-500/40"
               : "bg-white/5 text-slate-400 hover:bg-white/10 hover:text-white"
@@ -457,7 +474,7 @@ export function TldrToolGrid({ tools, className }: TldrToolGridProps) {
               <button
                 type="button"
                 onClick={() => setShowComparison(true)}
-                className="rounded-full bg-violet-500 px-4 py-1.5 text-xs font-bold text-white transition-colors hover:bg-violet-400"
+                className="inline-flex min-h-11 items-center rounded-full bg-violet-500 px-4 py-1.5 text-xs font-bold text-white transition-colors hover:bg-violet-400"
               >
                 Compare
               </button>
@@ -465,7 +482,7 @@ export function TldrToolGrid({ tools, className }: TldrToolGridProps) {
             <button
               type="button"
               onClick={exitCompareMode}
-              className="flex h-7 w-7 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-white/10 hover:text-white"
+              className="flex h-11 w-11 items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-white/10 hover:text-white"
               aria-label="Exit compare mode"
             >
               <X className="h-4 w-4" />
@@ -478,14 +495,14 @@ export function TldrToolGrid({ tools, className }: TldrToolGridProps) {
       {isSearching && !hasResults && (
         <EmptySearchState
           query={searchQuery}
-          onClear={() => setSearchQuery("")}
+          onClear={handleClearSearch}
           reducedMotion={reducedMotion}
         />
       )}
 
       {/* Core Tools Section */}
       {coreTools.length > 0 && (
-        <section id="core-tools">
+        <section id="core-tools" className="scroll-mt-32">
           <SectionHeader
             title="Core Flywheel Tools"
             description="The backbone of multi-agent development: session management, communication, task tracking, static analysis, memory, search, safety guards, multi-repo sync, and automated setup. These tools form a self-reinforcing loop where each makes the others more powerful."
@@ -500,10 +517,10 @@ export function TldrToolGrid({ tools, className }: TldrToolGridProps) {
                   key={tool.id}
                   id={`tool-card-${tool.id}`}
                   layout={!reducedMotion}
-                  initial={reducedMotion ? {} : { opacity: 0, scale: 0.9 }}
-                  whileInView={{ opacity: 1, scale: 1 }}
-                  exit={reducedMotion ? {} : { opacity: 0, scale: 0.9 }}
-                  viewport={{ once: true, margin: "-40px" }}
+                  initial={reducedMotion ? false : { opacity: 0, y: 10 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  exit={reducedMotion ? {} : { opacity: 0, scale: 0.95 }}
+                  viewport={{ once: true, margin: "120px" }}
                   transition={{
                     duration: reducedMotion ? 0 : 0.3,
                     delay: reducedMotion ? 0 : index * 0.05,
@@ -528,7 +545,7 @@ export function TldrToolGrid({ tools, className }: TldrToolGridProps) {
 
       {/* Supporting Tools Section */}
       {supportingTools.length > 0 && (
-        <section id="supporting-tools">
+        <section id="supporting-tools" className="scroll-mt-32">
           <SectionHeader
             title="Supporting Tools"
             description="Extend the ecosystem with GitHub issue sync, archive search, and prompt crafting utilities. These tools enhance the core flywheel for specialized workflows."
@@ -543,10 +560,10 @@ export function TldrToolGrid({ tools, className }: TldrToolGridProps) {
                   key={tool.id}
                   id={`tool-card-${tool.id}`}
                   layout={!reducedMotion}
-                  initial={reducedMotion ? {} : { opacity: 0, scale: 0.9 }}
-                  whileInView={{ opacity: 1, scale: 1 }}
-                  exit={reducedMotion ? {} : { opacity: 0, scale: 0.9 }}
-                  viewport={{ once: true, margin: "-40px" }}
+                  initial={reducedMotion ? false : { opacity: 0, y: 10 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  exit={reducedMotion ? {} : { opacity: 0, scale: 0.95 }}
+                  viewport={{ once: true, margin: "120px" }}
                   transition={{
                     duration: reducedMotion ? 0 : 0.3,
                     delay: reducedMotion ? 0 : index * 0.05,

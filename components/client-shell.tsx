@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState, useCallback, Profiler } from "react";
+import { useState, useCallback, useEffect, Profiler } from "react";
+import { cn } from "@/lib/utils";
 import { usePathname } from "next/navigation";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { MotionConfig, motion } from "framer-motion";
 import dynamic from "next/dynamic";
 import SiteHeader from "@/components/site-header";
 import SiteFooter from "@/components/site-footer";
@@ -11,9 +12,9 @@ import ScrollToTop from "@/components/scroll-to-top";
 import EasterEggs from "@/components/easter-eggs";
 import ServiceWorkerRegistration from "@/components/service-worker-registration";
 import { useMobileOptimizations } from "@/hooks/use-mobile-optimizations";
-import { useKeyboardShortcuts } from "@/hooks/use-keyboard-shortcuts";
+import { useKeyboardShortcuts, SINGLE_KEY_SHORTCUTS_STORAGE_KEY } from "@/hooks/use-keyboard-shortcuts";
 import { useScroll, useSpring } from "framer-motion";
-import { NOISE_SVG_DATA_URI } from "@/lib/constants";
+import { useTheme } from "@/components/theme-provider";
 
 // Lazy load modals to reduce initial bundle size
 const CommandPalette = dynamic(() => import("@/components/command-palette"), {
@@ -23,19 +24,36 @@ const KeyboardShortcutsModal = dynamic(() => import("@/components/keyboard-short
   ssr: false,
 });
 
-export default function ClientShell({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname();
-  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
-  const [isShortcutsModalOpen, setIsShortcutsModalOpen] = useState(false);
-  const prefersReducedMotion = useReducedMotion();
-  const isDev = process.env.NODE_ENV === "development";
-
+// Kept in its own component so the scroll listener and spring only exist on
+// routes that actually render the bar (article pages own their own).
+function ScrollProgressBar() {
   const { scrollYProgress } = useScroll();
   const scaleX = useSpring(scrollYProgress, {
     stiffness: 100,
     damping: 30,
     restDelta: 0.001
   });
+
+  return (
+    <motion.div
+      className="fixed left-0 right-0 z-[95] h-1 origin-left bg-gradient-to-r from-sky-500 via-violet-500 to-emerald-500"
+      style={{ scaleX, top: "env(safe-area-inset-top, 0px)" }}
+      aria-hidden="true"
+    />
+  );
+}
+
+export default function ClientShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  // Pathname of the first render (captured once): that paint is never animated in.
+  const [initialPathname] = useState(pathname);
+  const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
+  const [isShortcutsModalOpen, setIsShortcutsModalOpen] = useState(false);
+  // The modal chunks (fuse.js etc.) only download once each modal has been
+  // opened for the first time; the flags never reset so close animations work.
+  const [hasOpenedPalette, setHasOpenedPalette] = useState(false);
+  const [hasOpenedShortcuts, setHasOpenedShortcuts] = useState(false);
+  const isDev = process.env.NODE_ENV === "development";
 
   const handleProfiler = useCallback(
     (
@@ -73,10 +91,12 @@ export default function ClientShell({ children }: { children: React.ReactNode })
 
   // Global keyboard shortcuts
   const openCommandPalette = useCallback(() => {
+    setHasOpenedPalette(true);
     setIsCommandPaletteOpen(true);
   }, []);
 
   const openShortcutsModal = useCallback(() => {
+    setHasOpenedShortcuts(true);
     setIsShortcutsModalOpen(true);
   }, []);
 
@@ -88,55 +108,88 @@ export default function ClientShell({ children }: { children: React.ReactNode })
     setIsShortcutsModalOpen(false);
   }, []);
 
+  const { toggleTheme } = useTheme();
+
+  // Persisted opt-out for the single-key shortcuts (1-8, /, ?, T). Read after
+  // hydration so the server and first client render agree.
+  const [singleKeyShortcuts, setSingleKeyShortcuts] = useState(true);
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(SINGLE_KEY_SHORTCUTS_STORAGE_KEY) === "off") {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time sync from storage after hydration
+        setSingleKeyShortcuts(false);
+      }
+    } catch {
+      // Storage unavailable: shortcuts stay on for this page view.
+    }
+  }, []);
+  const toggleSingleKeyShortcuts = useCallback(() => {
+    setSingleKeyShortcuts((prev) => {
+      const next = !prev;
+      try {
+        if (next) {
+          localStorage.removeItem(SINGLE_KEY_SHORTCUTS_STORAGE_KEY);
+        } else {
+          localStorage.setItem(SINGLE_KEY_SHORTCUTS_STORAGE_KEY, "off");
+        }
+      } catch {
+        // Storage unavailable: the choice still applies for this page view.
+      }
+      return next;
+    });
+  }, []);
+
   useKeyboardShortcuts({
     onOpenCommandPalette: openCommandPalette,
     onOpenHelp: openShortcutsModal,
+    onToggleTheme: toggleTheme,
     enabled: !isCommandPaletteOpen && !isShortcutsModalOpen,
+    singleKeyEnabled: singleKeyShortcuts,
   });
 
-  useEffect(() => {
-    // Instant scroll on navigation
-    window.scrollTo({ top: 0, behavior: "auto" });
-  }, [pathname]);
+  // Next's App Router already scrolls new navigations to the top and restores
+  // the previous offset on back/forward; a manual scrollTo here defeated the
+  // restoration and sent readers back to the top of /writing after an essay.
+
+  // Article routes own their reading-progress bar and a floating TOC toggle in
+  // the same corner ScrollToTop would occupy, so the shell renders neither there.
+  const isArticleRoute = /^\/writing\/[^/]+\/?$/.test(pathname ?? "");
 
   return (
     <ErrorBoundary>
-      <div className="flex min-h-screen flex-col relative overflow-x-hidden">
-        {/* Global Progress Bar */}
-        <motion.div
-          className="fixed top-0 left-0 right-0 z-40 h-1 origin-left bg-gradient-to-r from-sky-500 via-violet-500 to-emerald-500"
-          style={{ scaleX }}
-        />
-
-        {/* Global Texture Overlay (GPU Accelerated) */}
-        <div 
-          className="pointer-events-none fixed inset-0 z-[9999] opacity-[0.03] mix-blend-overlay will-change-transform"
-          style={{ backgroundImage: `url("${NOISE_SVG_DATA_URI}")` }}
-        />
+      {/* reducedMotion="user": every framer-motion animation in the tree honours
+          prefers-reduced-motion (transforms/layout are zeroed, opacity kept) */}
+      <MotionConfig reducedMotion="user">
+      {/* overflow-x-clip, not -hidden: `hidden` turns this wrapper into a scroll
+          container (overflow-y computes to auto), which silently disables every
+          position:sticky descendant such as the TLDR section nav. */}
+      <div className="flex min-h-screen flex-col relative overflow-x-clip">
+        {/* Global Progress Bar — article pages render their own reading-progress bar instead */}
+        {!isArticleRoute && <ScrollProgressBar />}
 
         <SiteHeader onOpenCommandPalette={openCommandPalette} />
         {(() => {
           const pageTransition = (
-            <AnimatePresence mode="wait">
-              <motion.main
-                id="main-content"
-                key={pathname}
-                initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, scale: 0.98, y: 10, filter: "blur(10px)" }}
-                animate={{ opacity: 1, scale: 1, y: 0, filter: "blur(0px)" }}
-                exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, scale: 1.02, y: -10, filter: "blur(10px)" }}
-                transition={prefersReducedMotion ? { duration: 0 } : { 
-                  opacity: { duration: 0.4 },
-                  scale: { duration: 0.5, ease: [0.16, 1, 0.3, 1] },
-                  y: { duration: 0.5, ease: [0.16, 1, 0.3, 1] },
-                  filter: { duration: 0.4 }
-                }}
-                className="flex-1 min-h-screen"
-                tabIndex={-1}
-                role="main"
-              >
-                {children}
-              </motion.main>
-            </AnimatePresence>
+            // The page-enter fade is a CSS animation (`.page-enter` in
+            // globals.css), replayed by remounting <main> per pathname. It used
+            // to be a framer-motion `motion.main` inside AnimatePresence, but
+            // framer never started its opacity tween on /projects after a
+            // client-side navigation (no WAAPI animation was ever created; the
+            // page sat at opacity:0 until a scroll kicked framer's frame loop),
+            // leaving the route blank. A CSS animation cannot stall on JS.
+            // The first paint is never animated in (no class until the first
+            // client-side navigation), matching the old `initial={false}`.
+            // Opacity + a small rise only: animating `filter` on <main> left
+            // `filter: blur(0px)` behind, which made <main> the containing
+            // block for every position:fixed descendant.
+            <main
+              id="main-content"
+              key={pathname}
+              className={cn("flex-1", pathname !== initialPathname && "page-enter")}
+              tabIndex={-1}
+            >
+              {children}
+            </main>
           );
           return isDev ? (
             <Profiler id="route" onRender={handleProfiler}>
@@ -145,22 +198,30 @@ export default function ClientShell({ children }: { children: React.ReactNode })
           ) : pageTransition;
         })()}
         <SiteFooter />
-        <ScrollToTop />
+        {!isArticleRoute && <ScrollToTop />}
         <EasterEggs />
 
         {/* Global modals */}
-        <CommandPalette
-          isOpen={isCommandPaletteOpen}
-          onClose={closeCommandPalette}
-        />
-        <KeyboardShortcutsModal
-          isOpen={isShortcutsModalOpen}
-          onClose={closeShortcutsModal}
-        />
+        {hasOpenedPalette && (
+          <CommandPalette
+            isOpen={isCommandPaletteOpen}
+            onClose={closeCommandPalette}
+            onOpenHelp={openShortcutsModal}
+          />
+        )}
+        {hasOpenedShortcuts && (
+          <KeyboardShortcutsModal
+            isOpen={isShortcutsModalOpen}
+            onClose={closeShortcutsModal}
+            singleKeyEnabled={singleKeyShortcuts}
+            onToggleSingleKey={toggleSingleKeyShortcuts}
+          />
+        )}
 
         {/* PWA Service Worker Registration */}
         <ServiceWorkerRegistration />
       </div>
+      </MotionConfig>
     </ErrorBoundary>
   );
 }

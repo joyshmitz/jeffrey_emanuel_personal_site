@@ -1,20 +1,176 @@
 import { NextRequest, NextResponse } from "next/server";
-
-// Simple in-memory cache for OG images
-const imageCache = new Map<string, { data: ArrayBuffer; contentType: string; timestamp: number }>();
-const CACHE_DURATION = 24 * 60 * 60 * 1000; // 24 hours
-const MAX_CACHE_SIZE = 20; // Reduced to 20 to prevent memory pressure in lambda
-const MAX_IMAGE_SIZE = 5 * 1024 * 1024; // 5MB max per image
+import { featuredSites } from "@/lib/content";
 
 // Allowed domains for security (including www subdomains)
-const ALLOWED_DOMAINS = [
+const STATIC_ALLOWED_DOMAINS = [
   "jeffreysprompts.com",
   "www.jeffreysprompts.com",
   "agent-flywheel.com",
   "www.agent-flywheel.com",
   "brennerbot.org",
   "www.brennerbot.org",
+  "jeffreys-skills.md",
+  "www.jeffreys-skills.md",
+  "mcpagentmail.com",
+  "www.mcpagentmail.com",
+  "frankentui.com",
+  "www.frankentui.com",
+  "frankensqlite.com",
+  "www.frankensqlite.com",
+  "asupersync.com",
+  "www.asupersync.com",
 ];
+
+// Every featuredSites ogImage host is allowed too (plus its www/bare twin, matching
+// the literal list above), so adding a site in lib/content.ts can't 403 its preview.
+const ALLOWED_DOMAINS = new Set<string>(STATIC_ALLOWED_DOMAINS);
+for (const site of featuredSites) {
+  if (!site.ogImage) continue;
+  try {
+    const { hostname } = new URL(site.ogImage);
+    ALLOWED_DOMAINS.add(hostname);
+    ALLOWED_DOMAINS.add(hostname.startsWith("www.") ? hostname.slice(4) : `www.${hostname}`);
+  } catch {
+    // Malformed ogImage URLs are caught by the content validation tests.
+  }
+}
+
+/** Exact-hostname allowlist check shared by the initial URL and every redirect hop. */
+export function isAllowedOgHost(hostname: string): boolean {
+  return ALLOWED_DOMAINS.has(hostname);
+}
+
+const MAX_IMAGE_SIZE = 5 * 1024 * 1024; // 5 MiB max per image
+const UPSTREAM_TIMEOUT_MS = 8000; // Don't let a slow upstream hold the lambda open
+
+const FETCH_HEADERS: HeadersInit = {
+  "User-Agent": "OpenAI File Downloader, XaiImageApiFetch/1.0",
+  "Accept": "image/*",
+};
+
+class ImageTooLargeError extends Error {
+  constructor() {
+    super("Image exceeds maximum allowed size");
+    this.name = "ImageTooLargeError";
+  }
+}
+
+function parseContentLength(headerValue: string | null): number | null {
+  if (headerValue === null) {
+    return null;
+  }
+  const trimmed = headerValue.trim();
+  if (!/^\d+$/.test(trimmed)) {
+    return null;
+  }
+  const parsed = Number(trimmed);
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
+async function cancelResponseBody(response: Response): Promise<void> {
+  if (!response.body) {
+    return;
+  }
+  try {
+    await response.body.cancel();
+  } catch {
+    // Ignore cancellation failures so the caller's HTTP status is preserved.
+  }
+}
+
+async function readBoundedImageBody(
+  response: Response,
+  maxBytes: number
+): Promise<Uint8Array<ArrayBuffer>> {
+  if (!response.body) {
+    return new Uint8Array(0);
+  }
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      if (!value || value.byteLength === 0) {
+        continue;
+      }
+      if (value.byteLength > maxBytes - totalBytes) {
+        try {
+          await reader.cancel("Image exceeds maximum allowed size");
+        } catch {
+          // Preserve 413 response even if stream cancellation rejects.
+        }
+        throw new ImageTooLargeError();
+      }
+      chunks.push(value);
+      totalBytes += value.byteLength;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  if (totalBytes === 0) {
+    return new Uint8Array(0);
+  }
+
+  if (
+    chunks.length === 1 &&
+    chunks[0].buffer instanceof ArrayBuffer &&
+    chunks[0].byteOffset === 0 &&
+    chunks[0].byteLength === chunks[0].buffer.byteLength
+  ) {
+    return chunks[0] as Uint8Array<ArrayBuffer>;
+  }
+
+  const combined = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return combined;
+}
+
+async function fetchAllowedImage(initialUrl: string) {
+  let currentUrl = initialUrl;
+  const maxRedirects = 3;
+
+  for (let i = 0; i <= maxRedirects; i += 1) {
+    const response = await fetch(currentUrl, {
+      headers: FETCH_HEADERS,
+      redirect: "manual",
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+    });
+
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get("location");
+      await cancelResponseBody(response);
+      if (!location) {
+        throw new Error("Redirect without location");
+      }
+
+      const nextUrl = new URL(location, currentUrl);
+      if (!["https:", "http:"].includes(nextUrl.protocol)) {
+        throw new Error("Redirect protocol not allowed");
+      }
+      if (!isAllowedOgHost(nextUrl.hostname)) {
+        throw new Error("Redirect domain not allowed");
+      }
+
+      currentUrl = nextUrl.toString();
+      continue;
+    }
+
+    return response;
+  }
+
+  throw new Error("Too many redirects");
+}
 
 export async function GET(request: NextRequest) {
   const url = request.nextUrl.searchParams.get("url");
@@ -35,60 +191,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Invalid URL protocol" }, { status: 400 });
   }
 
-  if (!ALLOWED_DOMAINS.includes(parsedUrl.hostname)) {
+  if (!isAllowedOgHost(parsedUrl.hostname)) {
     return NextResponse.json({ error: "Domain not allowed" }, { status: 403 });
-  }
-
-  const headers: HeadersInit = {
-    "User-Agent": "Mozilla/5.0 (compatible; JeffreySiteBot/1.0)",
-    "Accept": "image/*",
-  };
-
-  async function fetchAllowedImage(initialUrl: string) {
-    let currentUrl = initialUrl;
-    const maxRedirects = 3;
-
-    for (let i = 0; i <= maxRedirects; i += 1) {
-      const response = await fetch(currentUrl, {
-        headers,
-        redirect: "manual",
-      });
-
-      if (response.status >= 300 && response.status < 400) {
-        const location = response.headers.get("location");
-        if (!location) {
-          throw new Error("Redirect without location");
-        }
-
-        const nextUrl = new URL(location, currentUrl);
-        if (!["https:", "http:"].includes(nextUrl.protocol)) {
-          throw new Error("Redirect protocol not allowed");
-        }
-        if (!ALLOWED_DOMAINS.includes(nextUrl.hostname)) {
-          throw new Error("Redirect domain not allowed");
-        }
-
-        currentUrl = nextUrl.toString();
-        continue;
-      }
-
-      return response;
-    }
-
-    throw new Error("Too many redirects");
-  }
-
-// Check cache
-  const cacheKey = url;
-  const cached = imageCache.get(cacheKey);
-  if (cached && Date.now() - cached.timestamp < CACHE_DURATION) {
-    return new NextResponse(cached.data, {
-      headers: {
-        "Content-Type": cached.contentType,
-        "Cache-Control": "public, max-age=86400, immutable",
-        "X-Cache": "HIT",
-      },
-    });
   }
 
   // Fetch the image
@@ -96,15 +200,14 @@ export async function GET(request: NextRequest) {
     const response = await fetchAllowedImage(url);
 
     if (!response.ok) {
-      return NextResponse.json(
-        { error: `Failed to fetch image: ${response.statusText}` },
-        { status: 502 }
-      );
+      await cancelResponseBody(response);
+      return NextResponse.json({ error: "Upstream image fetch failed" }, { status: 502 });
     }
 
     // Verify final URL after redirects
     const finalUrl = new URL(response.url);
-    if (!["https:", "http:"].includes(finalUrl.protocol) || !ALLOWED_DOMAINS.includes(finalUrl.hostname)) {
+    if (!["https:", "http:"].includes(finalUrl.protocol) || !isAllowedOgHost(finalUrl.hostname)) {
+      await cancelResponseBody(response);
       return NextResponse.json({ error: "Final redirect domain not allowed" }, { status: 403 });
     }
 
@@ -112,42 +215,35 @@ export async function GET(request: NextRequest) {
 
     // Only cache actual images
     if (!contentType.startsWith("image/")) {
+      await cancelResponseBody(response);
       return NextResponse.json({ error: "Content is not an image" }, { status: 400 });
     }
 
-    const arrayBuffer = await response.arrayBuffer();
-    
-    if (arrayBuffer.byteLength > MAX_IMAGE_SIZE) {
-      return NextResponse.json({ error: "Image too large" }, { status: 413 });
+    const declaredLength = parseContentLength(response.headers.get("content-length"));
+    if (declaredLength !== null && declaredLength > MAX_IMAGE_SIZE) {
+      await cancelResponseBody(response);
+      throw new ImageTooLargeError();
     }
 
-    // Cache the result
-    imageCache.set(cacheKey, {
-      data: arrayBuffer,
-      contentType,
-      timestamp: Date.now(),
-    });
+    const imageBytes = await readBoundedImageBody(response, MAX_IMAGE_SIZE);
 
-    // Clean up old cache entries to prevent unbounded growth
-    if (imageCache.size > MAX_CACHE_SIZE) {
-      const firstKey = imageCache.keys().next().value;
-      if (firstKey) {
-        imageCache.delete(firstKey);
-      }
-    }
-
-    return new NextResponse(arrayBuffer, {
+    return new NextResponse(imageBytes, {
       headers: {
         "Content-Type": contentType,
-        "Cache-Control": "public, max-age=86400, immutable",
-        "X-Cache": "MISS",
+        "Cache-Control": "public, max-age=86400, s-maxage=86400, stale-while-revalidate=86400",
       },
     });
   } catch (error) {
+    if (error instanceof ImageTooLargeError) {
+      return NextResponse.json({ error: "Image too large" }, { status: 413 });
+    }
+    // Log the detail server-side; never echo upstream error text to the client.
     console.error("OG image fetch error:", error);
+    const timedOut =
+      (error instanceof Error || error instanceof DOMException) && error.name === "TimeoutError";
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to fetch image" },
-      { status: 500 }
+      { error: timedOut ? "Upstream image fetch timed out" : "Failed to fetch image" },
+      { status: timedOut ? 504 : 502 }
     );
   }
 }
